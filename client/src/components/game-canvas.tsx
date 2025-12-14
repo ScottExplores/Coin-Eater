@@ -86,6 +86,8 @@ class MainScene extends Phaser.Scene {
   private targetZoom: number = 1.8;
   private lastLevel: number = 0;
   private levelUpText: Phaser.GameObjects.Text | null = null;
+  private isTouching: boolean = false;
+  private isMobile: boolean = false;
 
   constructor() {
     super({ key: 'MainScene' });
@@ -142,15 +144,32 @@ class MainScene extends Phaser.Scene {
     this.targetZoom = 1.8;
     this.cameras.main.setZoom(this.currentZoom);
 
+    this.isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    
+    this.input.on('pointerdown', this.handlePointerDown, this);
     this.input.on('pointermove', this.handlePointerMove, this);
+    this.input.on('pointerup', this.handlePointerUp, this);
+    this.input.on('pointerupoutside', this.handlePointerUp, this);
 
     this.input.keyboard?.on('keydown', this.handleKeyDown, this);
   }
 
-  private handlePointerMove(pointer: Phaser.Input.Pointer) {
+  private handlePointerDown(pointer: Phaser.Input.Pointer) {
+    this.isTouching = true;
     const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
     this.targetX = Phaser.Math.Clamp(worldPoint.x, 0, WORLD_WIDTH);
     this.targetY = Phaser.Math.Clamp(worldPoint.y, 0, WORLD_HEIGHT);
+  }
+
+  private handlePointerMove(pointer: Phaser.Input.Pointer) {
+    if (this.isMobile && !this.isTouching) return;
+    const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    this.targetX = Phaser.Math.Clamp(worldPoint.x, 0, WORLD_WIDTH);
+    this.targetY = Phaser.Math.Clamp(worldPoint.y, 0, WORLD_HEIGHT);
+  }
+
+  private handlePointerUp() {
+    this.isTouching = false;
   }
 
   private handleKeyDown(event: KeyboardEvent) {
@@ -943,7 +962,10 @@ class MainScene extends Phaser.Scene {
       this.levelUpText = null;
     }
     
+    this.input.off('pointerdown', this.handlePointerDown, this);
     this.input.off('pointermove', this.handlePointerMove, this);
+    this.input.off('pointerup', this.handlePointerUp, this);
+    this.input.off('pointerupoutside', this.handlePointerUp, this);
     this.input.keyboard?.off('keydown', this.handleKeyDown, this);
   }
 }
