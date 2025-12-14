@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 import Phaser from "phaser";
 import { type PlayerState, type ConsumableObject } from "@shared/schema";
 
@@ -14,39 +14,66 @@ interface GameCanvasProps {
 const WORLD_WIDTH = 3000;
 const WORLD_HEIGHT = 3000;
 
-const BASE_COLORS = {
-  primary: 0x0052FF,
-  secondary: 0x0BC5EA,
-  accent: 0xF6C851,
-  background: 0x0B1220,
-  grid: 0x1B2333,
-  gridLine: 0x2A3655,
+const HOLE_IO_COLORS = {
+  background: 0xE8F4E8,
+  gridLine: 0xD0E8D0,
+  shadowColor: 0x000000,
+  border: 0x4A90D9,
+  grass: 0xA8D5A8,
 };
 
-const PLAYER_COLORS: Record<string, number> = {
-  '#0052FF': 0x0052FF,
-  '#0BC5EA': 0x0BC5EA,
-  '#3b82f6': 0x3b82f6,
-  '#ef4444': 0xef4444,
-  '#22c55e': 0x22c55e,
-  '#f59e0b': 0xf59e0b,
-  '#8b5cf6': 0x8b5cf6,
-  '#ec4899': 0xec4899,
-  '#06b6d4': 0x06b6d4,
-  '#f97316': 0xf97316,
+const PLAYER_COLORS: Record<string, { main: number; dark: number; light: number }> = {
+  '#0052FF': { main: 0x0052FF, dark: 0x003ACC, light: 0x3381FF },
+  '#0BC5EA': { main: 0x0BC5EA, dark: 0x089BB8, light: 0x4DD7F0 },
+  '#3b82f6': { main: 0x3b82f6, dark: 0x2563eb, light: 0x60a5fa },
+  '#ef4444': { main: 0xef4444, dark: 0xdc2626, light: 0xf87171 },
+  '#22c55e': { main: 0x22c55e, dark: 0x16a34a, light: 0x4ade80 },
+  '#f59e0b': { main: 0xf59e0b, dark: 0xd97706, light: 0xfbbf24 },
+  '#8b5cf6': { main: 0x8b5cf6, dark: 0x7c3aed, light: 0xa78bfa },
+  '#ec4899': { main: 0xec4899, dark: 0xdb2777, light: 0xf472b6 },
+  '#06b6d4': { main: 0x06b6d4, dark: 0x0891b2, light: 0x22d3ee },
+  '#f97316': { main: 0xf97316, dark: 0xea580c, light: 0xfb923c },
 };
 
-const CONSUMABLE_TIERS = {
-  small: { minMass: 0, colors: [0x3381FF, 0x0BC5EA, 0x64B5F6] },
-  medium: { minMass: 20, colors: [0x0052FF, 0xF6C851, 0x22c55e] },
-  large: { minMass: 60, colors: [0x8b5cf6, 0xec4899, 0xF6C851] },
-  epic: { minMass: 120, colors: [0x0052FF, 0xFFD700] },
+const OBJECT_TYPES = {
+  dust: { 
+    colors: [0x7EC8E3, 0x9FD5D1, 0xB4E4C7, 0xF9DC5C],
+    shapes: ['circle', 'diamond'],
+    shadowOffset: 2,
+  },
+  trash: { 
+    colors: [0x5D8AA8, 0x6B8E4E, 0x9A7B4F, 0x8E7CC3],
+    shapes: ['square', 'hexagon', 'circle'],
+    shadowOffset: 3,
+  },
+  tree: { 
+    colors: [0x2E7D32, 0x388E3C, 0x43A047, 0x4CAF50],
+    shapes: ['tree', 'building', 'star'],
+    shadowOffset: 5,
+  },
 };
+
+const VALUE_TIERS = {
+  small: { minMass: 0 },
+  medium: { minMass: 20 },
+  large: { minMass: 60 },
+  epic: { minMass: 120 },
+};
+
+function getValueTier(value: number): 'small' | 'medium' | 'large' | 'epic' {
+  if (value >= 35) return 'epic';
+  if (value >= 20) return 'large';
+  if (value >= 10) return 'medium';
+  return 'small';
+}
+
+const LEVEL_THRESHOLDS = [100, 150, 200, 300, 450, 600, 800, 1000];
 
 class MainScene extends Phaser.Scene {
   private playerCircle!: Phaser.GameObjects.Container;
   private otherPlayers: Map<string, Phaser.GameObjects.Container> = new Map();
   private consumableObjects: Map<string, Phaser.GameObjects.Container> = new Map();
+  private consumableTweens: Map<string, Phaser.Tweens.Tween> = new Map();
   private playerData!: PlayerState;
   private allPlayers: PlayerState[] = [];
   private allConsumables: ConsumableObject[] = [];
@@ -57,7 +84,8 @@ class MainScene extends Phaser.Scene {
   private targetY: number = WORLD_HEIGHT / 2;
   private currentZoom: number = 1.8;
   private targetZoom: number = 1.8;
-  private backgroundStars: Phaser.GameObjects.Graphics | null = null;
+  private lastLevel: number = 0;
+  private levelUpText: Phaser.GameObjects.Text | null = null;
 
   constructor() {
     super({ key: 'MainScene' });
@@ -94,8 +122,11 @@ class MainScene extends Phaser.Scene {
   }
 
   create() {
-    this.cameras.main.setBackgroundColor(BASE_COLORS.background);
+    this.cameras.main.setBackgroundColor(HOLE_IO_COLORS.background);
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    
+    this.events.once('shutdown', this.shutdown, this);
+    this.events.once('destroy', this.shutdown, this);
     
     this.drawBackground();
     this.drawGrid();
@@ -111,60 +142,72 @@ class MainScene extends Phaser.Scene {
     this.targetZoom = 1.8;
     this.cameras.main.setZoom(this.currentZoom);
 
-    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      this.targetX = Phaser.Math.Clamp(worldPoint.x, 0, WORLD_WIDTH);
-      this.targetY = Phaser.Math.Clamp(worldPoint.y, 0, WORLD_HEIGHT);
-    });
+    this.input.on('pointermove', this.handlePointerMove, this);
 
-    this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
-      if (!this.playerData) return;
-      const speed = 50;
-      switch (event.key.toLowerCase()) {
-        case 'w':
-        case 'arrowup':
-          this.targetY = Math.max(0, this.playerData.y - speed);
-          break;
-        case 's':
-        case 'arrowdown':
-          this.targetY = Math.min(WORLD_HEIGHT, this.playerData.y + speed);
-          break;
-        case 'a':
-        case 'arrowleft':
-          this.targetX = Math.max(0, this.playerData.x - speed);
-          break;
-        case 'd':
-        case 'arrowright':
-          this.targetX = Math.min(WORLD_WIDTH, this.playerData.x + speed);
-          break;
-      }
-    });
+    this.input.keyboard?.on('keydown', this.handleKeyDown, this);
+  }
+
+  private handlePointerMove(pointer: Phaser.Input.Pointer) {
+    const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    this.targetX = Phaser.Math.Clamp(worldPoint.x, 0, WORLD_WIDTH);
+    this.targetY = Phaser.Math.Clamp(worldPoint.y, 0, WORLD_HEIGHT);
+  }
+
+  private handleKeyDown(event: KeyboardEvent) {
+    if (!this.playerData) return;
+    const speed = 50;
+    switch (event.key.toLowerCase()) {
+      case 'w':
+      case 'arrowup':
+        this.targetY = Math.max(0, this.playerData.y - speed);
+        break;
+      case 's':
+      case 'arrowdown':
+        this.targetY = Math.min(WORLD_HEIGHT, this.playerData.y + speed);
+        break;
+      case 'a':
+      case 'arrowleft':
+        this.targetX = Math.max(0, this.playerData.x - speed);
+        break;
+      case 'd':
+      case 'arrowright':
+        this.targetX = Math.min(WORLD_WIDTH, this.playerData.x + speed);
+        break;
+    }
   }
 
   private drawBackground() {
-    this.backgroundStars = this.add.graphics();
-    for (let i = 0; i < 200; i++) {
+    const decorGraphics = this.add.graphics();
+    
+    for (let i = 0; i < 100; i++) {
       const x = Math.random() * WORLD_WIDTH;
       const y = Math.random() * WORLD_HEIGHT;
-      const size = Math.random() * 2 + 1;
-      const alpha = Math.random() * 0.5 + 0.2;
-      this.backgroundStars.fillStyle(0xFFFFFF, alpha);
-      this.backgroundStars.fillCircle(x, y, size);
+      const size = 4 + Math.random() * 8;
+      const alpha = 0.15 + Math.random() * 0.15;
+      
+      const colors = [0xA8D5A8, 0x98C798, 0xB8E0B8];
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      
+      decorGraphics.fillStyle(color, alpha);
+      decorGraphics.fillCircle(x, y, size);
     }
-    for (let i = 0; i < 30; i++) {
+    
+    for (let i = 0; i < 40; i++) {
       const x = Math.random() * WORLD_WIDTH;
       const y = Math.random() * WORLD_HEIGHT;
-      const size = Math.random() * 4 + 2;
-      this.backgroundStars.fillStyle(BASE_COLORS.primary, 0.15);
-      this.backgroundStars.fillCircle(x, y, size);
+      const w = 20 + Math.random() * 40;
+      const h = 2 + Math.random() * 4;
+      
+      decorGraphics.fillStyle(HOLE_IO_COLORS.grass, 0.2);
+      decorGraphics.fillEllipse(x, y, w, h);
     }
   }
 
   private drawGrid() {
     const graphics = this.add.graphics();
-    graphics.lineStyle(1, BASE_COLORS.gridLine, 0.25);
+    graphics.lineStyle(1, HOLE_IO_COLORS.gridLine, 0.5);
     
-    const gridSize = 60;
+    const gridSize = 80;
     for (let x = 0; x <= WORLD_WIDTH; x += gridSize) {
       graphics.lineBetween(x, 0, x, WORLD_HEIGHT);
     }
@@ -173,20 +216,23 @@ class MainScene extends Phaser.Scene {
     }
 
     const borderGraphics = this.add.graphics();
-    borderGraphics.lineStyle(6, BASE_COLORS.primary, 0.8);
-    borderGraphics.strokeRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     
-    const glowGraphics = this.add.graphics();
-    glowGraphics.lineStyle(12, BASE_COLORS.primary, 0.2);
-    glowGraphics.strokeRect(-3, -3, WORLD_WIDTH + 6, WORLD_HEIGHT + 6);
+    borderGraphics.fillStyle(0x3A7CA5, 0.3);
+    borderGraphics.fillRect(-20, -20, WORLD_WIDTH + 40, 20);
+    borderGraphics.fillRect(-20, WORLD_HEIGHT, WORLD_WIDTH + 40, 20);
+    borderGraphics.fillRect(-20, 0, 20, WORLD_HEIGHT);
+    borderGraphics.fillRect(WORLD_WIDTH, 0, 20, WORLD_HEIGHT);
+    
+    borderGraphics.lineStyle(4, HOLE_IO_COLORS.border, 0.8);
+    borderGraphics.strokeRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
   }
   
   private calculateZoom(): number {
     if (!this.playerData) return 1.8;
     const mass = this.playerData.mass;
-    const minZoom = 0.6;
+    const minZoom = 0.5;
     const maxZoom = 1.8;
-    const zoomFactor = Math.max(minZoom, maxZoom - (mass / 800));
+    const zoomFactor = Math.max(minZoom, maxZoom - (mass / 600));
     return Phaser.Math.Clamp(zoomFactor, minZoom, maxZoom);
   }
 
@@ -196,45 +242,159 @@ class MainScene extends Phaser.Scene {
     this.cameras.main.setZoom(this.currentZoom);
   }
 
+  private getPlayerLevel(mass: number): number {
+    for (let i = LEVEL_THRESHOLDS.length - 1; i >= 0; i--) {
+      if (mass >= LEVEL_THRESHOLDS[i]) return i + 2;
+    }
+    return 1;
+  }
+
+  private showLevelUp(level: number) {
+    if (this.levelUpText) {
+      this.levelUpText.destroy();
+    }
+    
+    const x = this.playerData?.x || WORLD_WIDTH / 2;
+    const y = (this.playerData?.y || WORLD_HEIGHT / 2) - 80;
+    
+    this.levelUpText = this.add.text(x, y, `LEVEL ${level}!`, {
+      fontSize: '32px',
+      fontFamily: 'Poppins, sans-serif',
+      color: '#FFD700',
+      fontStyle: 'bold',
+      stroke: '#000000',
+      strokeThickness: 4,
+    });
+    this.levelUpText.setOrigin(0.5, 0.5);
+    this.levelUpText.setDepth(1000);
+    
+    this.tweens.add({
+      targets: this.levelUpText,
+      y: y - 60,
+      alpha: 0,
+      scale: 1.5,
+      duration: 1500,
+      ease: 'Power2',
+      onComplete: () => {
+        if (this.levelUpText) {
+          this.levelUpText.destroy();
+          this.levelUpText = null;
+        }
+      }
+    });
+    
+    this.createLevelUpParticles(x, y + 40);
+  }
+
+  private createLevelUpParticles(x: number, y: number) {
+    const colors = [0xFFD700, 0xFFA500, 0xFFFF00, 0xFFFFFF];
+    
+    for (let i = 0; i < 20; i++) {
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      const particle = this.add.graphics();
+      const size = 4 + Math.random() * 6;
+      
+      particle.fillStyle(color, 1);
+      
+      if (Math.random() > 0.5) {
+        this.drawStarShape(particle, 0, 0, 5, size, size / 2);
+      } else {
+        particle.fillCircle(0, 0, size);
+      }
+      
+      particle.setPosition(x, y);
+      particle.setDepth(999);
+      
+      const angle = (Math.PI * 2 / 20) * i + Math.random() * 0.5;
+      const distance = 60 + Math.random() * 80;
+      
+      this.tweens.add({
+        targets: particle,
+        x: x + Math.cos(angle) * distance,
+        y: y + Math.sin(angle) * distance - 30,
+        alpha: 0,
+        scale: 0,
+        duration: 800 + Math.random() * 400,
+        ease: 'Power2',
+        onComplete: () => particle.destroy(),
+      });
+    }
+  }
+
   private createPlayerCircle() {
     if (!this.playerData) return;
     const radius = this.massToRadius(this.playerData.mass);
-    const color = PLAYER_COLORS[this.playerData.color] || 0x3b82f6;
+    const colorSet = PLAYER_COLORS[this.playerData.color] || { main: 0x3b82f6, dark: 0x2563eb, light: 0x60a5fa };
     
     const container = this.add.container(this.playerData.x, this.playerData.y);
+    container.setDepth(100);
     
-    const glow = this.add.circle(0, 0, radius + 10, color, 0.2);
-    container.add(glow);
+    const shadow = this.add.ellipse(4, 6, radius * 2, radius * 1.2, 0x000000, 0.25);
+    container.add(shadow);
     
-    const circle = this.add.circle(0, 0, radius, color);
-    circle.setStrokeStyle(3, 0xffffff, 0.5);
-    container.add(circle);
+    const mainCircle = this.add.graphics();
+    this.drawGradientCircle(mainCircle, 0, 0, radius, colorSet);
+    container.add(mainCircle);
+    
+    const highlight = this.add.ellipse(-radius * 0.25, -radius * 0.25, radius * 0.5, radius * 0.35, 0xFFFFFF, 0.3);
+    container.add(highlight);
+    
+    const level = this.getPlayerLevel(this.playerData.mass);
+    this.lastLevel = level;
     
     const text = this.add.text(0, 0, this.playerData.mass.toString(), {
       fontSize: `${Math.max(14, radius / 2)}px`,
       fontFamily: 'Poppins, sans-serif',
       color: '#ffffff',
       fontStyle: 'bold',
+      stroke: '#000000',
+      strokeThickness: 2,
     });
     text.setOrigin(0.5, 0.5);
     container.add(text);
     
-    const nameText = this.add.text(0, -radius - 15, this.playerData.name || 'You', {
-      fontSize: '14px',
+    const nameTag = this.add.graphics();
+    const name = this.playerData.name || 'You';
+    const nameWidth = name.length * 8 + 16;
+    nameTag.fillStyle(0x000000, 0.6);
+    nameTag.fillRoundedRect(-nameWidth / 2, -radius - 30, nameWidth, 20, 6);
+    container.add(nameTag);
+    
+    const nameText = this.add.text(0, -radius - 20, name, {
+      fontSize: '12px',
       fontFamily: 'Inter, sans-serif',
       color: '#ffffff',
-      backgroundColor: '#00000080',
-      padding: { x: 6, y: 2 },
+      fontStyle: 'bold',
     });
-    nameText.setOrigin(0.5, 1);
+    nameText.setOrigin(0.5, 0.5);
     container.add(nameText);
     
-    container.setData('circle', circle);
-    container.setData('glow', glow);
+    container.setData('mainCircle', mainCircle);
+    container.setData('shadow', shadow);
+    container.setData('highlight', highlight);
     container.setData('massText', text);
     container.setData('nameText', nameText);
+    container.setData('nameTag', nameTag);
+    container.setData('colorSet', colorSet);
+    container.setData('radius', radius);
     
     this.playerCircle = container;
+  }
+
+  private drawGradientCircle(graphics: Phaser.GameObjects.Graphics, x: number, y: number, radius: number, colorSet: { main: number; dark: number; light: number }) {
+    graphics.clear();
+    
+    graphics.fillStyle(colorSet.dark, 1);
+    graphics.fillCircle(x, y, radius);
+    
+    graphics.fillStyle(colorSet.main, 1);
+    graphics.fillCircle(x - 1, y - 1, radius - 2);
+    
+    graphics.fillStyle(colorSet.light, 0.4);
+    graphics.fillCircle(x - radius * 0.2, y - radius * 0.2, radius * 0.6);
+    
+    graphics.lineStyle(2, 0xFFFFFF, 0.3);
+    graphics.strokeCircle(x, y, radius);
   }
 
   private createOtherPlayers() {
@@ -247,36 +407,45 @@ class MainScene extends Phaser.Scene {
 
   private addOtherPlayer(player: PlayerState) {
     const radius = this.massToRadius(player.mass);
-    const color = PLAYER_COLORS[player.color] || 0xef4444;
+    const colorSet = PLAYER_COLORS[player.color] || { main: 0xef4444, dark: 0xdc2626, light: 0xf87171 };
     
     const container = this.add.container(player.x, player.y);
+    container.setDepth(50);
     
-    const circle = this.add.circle(0, 0, radius, color);
-    circle.setStrokeStyle(2, 0xffffff, 0.3);
-    container.add(circle);
+    const shadow = this.add.ellipse(3, 5, radius * 2, radius * 1.2, 0x000000, 0.2);
+    container.add(shadow);
+    
+    const mainCircle = this.add.graphics();
+    this.drawGradientCircle(mainCircle, 0, 0, radius, colorSet);
+    container.add(mainCircle);
     
     const text = this.add.text(0, 0, player.mass.toString(), {
       fontSize: `${Math.max(12, radius / 2)}px`,
       fontFamily: 'Poppins, sans-serif',
       color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 1,
     });
     text.setOrigin(0.5, 0.5);
     container.add(text);
     
-    const nameText = this.add.text(0, -radius - 10, player.name, {
-      fontSize: '12px',
+    const nameText = this.add.text(0, -radius - 14, player.name, {
+      fontSize: '11px',
       fontFamily: 'Inter, sans-serif',
       color: '#ffffff',
-      backgroundColor: '#00000080',
-      padding: { x: 4, y: 1 },
+      backgroundColor: '#00000099',
+      padding: { x: 4, y: 2 },
     });
     nameText.setOrigin(0.5, 1);
     container.add(nameText);
     
-    container.setData('circle', circle);
+    container.setData('mainCircle', mainCircle);
+    container.setData('shadow', shadow);
     container.setData('massText', text);
     container.setData('nameText', nameText);
     container.setData('playerId', player.id);
+    container.setData('colorSet', colorSet);
+    container.setData('radius', radius);
     
     this.otherPlayers.set(player.id, container);
   }
@@ -291,103 +460,171 @@ class MainScene extends Phaser.Scene {
   private addConsumable(obj: ConsumableObject) {
     const container = this.add.container(obj.x, obj.y);
     
-    const tier = this.getConsumableTier(obj.value);
-    const tierConfig = CONSUMABLE_TIERS[tier];
-    const color = tierConfig.colors[Math.floor(Math.random() * tierConfig.colors.length)];
+    const typeConfig = OBJECT_TYPES[obj.type as keyof typeof OBJECT_TYPES] || OBJECT_TYPES.dust;
+    const color = typeConfig.colors[Math.floor(Math.random() * typeConfig.colors.length)];
+    const shape = typeConfig.shapes[Math.floor(Math.random() * typeConfig.shapes.length)];
     
-    let radius: number;
-    let hasGlow = false;
-    let strokeWidth = 0;
-    let strokeColor = 0xFFFFFF;
+    let size: number;
+    let depthOffset: number;
     
-    switch (tier) {
-      case 'small':
-        radius = 6 + Math.random() * 6;
-        break;
-      case 'medium':
-        radius = 14 + Math.random() * 8;
-        hasGlow = true;
-        strokeWidth = 2;
-        strokeColor = 0xFFFFFF;
-        break;
-      case 'large':
-        radius = 25 + Math.random() * 15;
-        hasGlow = true;
-        strokeWidth = 3;
-        strokeColor = BASE_COLORS.accent;
-        break;
-      case 'epic':
-        radius = 45 + Math.random() * 20;
-        hasGlow = true;
-        strokeWidth = 4;
-        strokeColor = 0xFFD700;
-        break;
-      default:
-        radius = 8;
+    if (obj.value >= 35) {
+      size = 35 + Math.random() * 20;
+      depthOffset = 30;
+    } else if (obj.value >= 20) {
+      size = 22 + Math.random() * 12;
+      depthOffset = 20;
+    } else if (obj.value >= 10) {
+      size = 12 + Math.random() * 8;
+      depthOffset = 10;
+    } else {
+      size = 6 + Math.random() * 5;
+      depthOffset = 5;
     }
     
-    if (hasGlow) {
-      const glow = this.add.circle(0, 0, radius + 8, color, 0.2);
-      container.add(glow);
-      
-      this.tweens.add({
-        targets: glow,
-        alpha: { from: 0.15, to: 0.35 },
+    container.setDepth(depthOffset);
+    
+    const shadowGraphics = this.add.graphics();
+    shadowGraphics.fillStyle(0x000000, 0.2);
+    this.drawShape(shadowGraphics, typeConfig.shadowOffset, typeConfig.shadowOffset + 2, size * 0.9, shape, true);
+    container.add(shadowGraphics);
+    
+    const mainGraphics = this.add.graphics();
+    const darkerColor = Phaser.Display.Color.ValueToColor(color).darken(20).color;
+    mainGraphics.fillStyle(darkerColor, 1);
+    this.drawShape(mainGraphics, 1, 1, size, shape, false);
+    mainGraphics.fillStyle(color, 1);
+    this.drawShape(mainGraphics, 0, 0, size, shape, false);
+    
+    if (obj.value >= 20) {
+      mainGraphics.fillStyle(0xFFFFFF, 0.3);
+      this.drawShape(mainGraphics, -size * 0.15, -size * 0.15, size * 0.4, 'circle', false);
+    }
+    
+    container.add(mainGraphics);
+    
+    container.setData('objectId', obj.id);
+    container.setData('value', obj.value);
+    container.setData('type', obj.type);
+    container.setData('size', size);
+    container.setData('color', color);
+    
+    if (obj.value >= 20) {
+      const bobAmount = obj.value >= 35 ? 4 : 2;
+      const bobTween = this.tweens.add({
+        targets: container,
+        y: obj.y - bobAmount,
         duration: 800 + Math.random() * 400,
         yoyo: true,
         repeat: -1,
         ease: 'Sine.easeInOut',
       });
+      this.consumableTweens.set(obj.id, bobTween);
     }
-    
-    const circle = this.add.circle(0, 0, radius, color);
-    if (strokeWidth > 0) {
-      circle.setStrokeStyle(strokeWidth, strokeColor, 0.6);
-    }
-    container.add(circle);
-    
-    if (tier === 'epic') {
-      const innerGlow = this.add.circle(0, 0, radius * 0.6, 0xFFFFFF, 0.3);
-      container.add(innerGlow);
-    }
-    
-    container.setData('objectId', obj.id);
-    container.setData('value', obj.value);
-    container.setData('type', obj.type);
-    container.setData('tier', tier);
-    container.setData('radius', radius);
-    
-    const pulseScale = tier === 'epic' ? 1.15 : tier === 'large' ? 1.12 : 1.08;
-    const pulseDuration = tier === 'epic' ? 400 : tier === 'large' ? 500 : 600;
-    
-    this.tweens.add({
-      targets: container,
-      scaleX: pulseScale,
-      scaleY: pulseScale,
-      duration: pulseDuration,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
     
     this.consumableObjects.set(obj.id, container);
   }
-  
-  private getConsumableTier(value: number): 'small' | 'medium' | 'large' | 'epic' {
-    if (value >= 35) return 'epic';
-    if (value >= 20) return 'large';
-    if (value >= 10) return 'medium';
-    return 'small';
+
+  private drawShape(graphics: Phaser.GameObjects.Graphics, x: number, y: number, size: number, shape: string, isShadow: boolean) {
+    const s = isShadow ? size * 0.9 : size;
+    
+    switch (shape) {
+      case 'circle':
+        graphics.fillCircle(x, y, s);
+        break;
+      case 'square':
+        graphics.fillRoundedRect(x - s, y - s, s * 2, s * 2, 4);
+        break;
+      case 'diamond':
+        graphics.beginPath();
+        graphics.moveTo(x, y - s);
+        graphics.lineTo(x + s, y);
+        graphics.lineTo(x, y + s);
+        graphics.lineTo(x - s, y);
+        graphics.closePath();
+        graphics.fillPath();
+        break;
+      case 'hexagon':
+        graphics.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = (Math.PI / 3) * i - Math.PI / 6;
+          const px = x + Math.cos(angle) * s;
+          const py = y + Math.sin(angle) * s;
+          if (i === 0) graphics.moveTo(px, py);
+          else graphics.lineTo(px, py);
+        }
+        graphics.closePath();
+        graphics.fillPath();
+        break;
+      case 'tree':
+        graphics.fillTriangle(x, y - s * 1.2, x - s, y + s * 0.4, x + s, y + s * 0.4);
+        graphics.fillRect(x - s * 0.2, y + s * 0.4, s * 0.4, s * 0.6);
+        break;
+      case 'building':
+        graphics.fillRect(x - s * 0.8, y - s, s * 1.6, s * 2);
+        if (!isShadow) {
+          graphics.fillStyle(0xFFFFFF, 0.4);
+          for (let row = 0; row < 3; row++) {
+            for (let col = 0; col < 2; col++) {
+              graphics.fillRect(
+                x - s * 0.6 + col * s * 0.7, 
+                y - s * 0.8 + row * s * 0.5, 
+                s * 0.35, 
+                s * 0.3
+              );
+            }
+          }
+        }
+        break;
+      case 'star':
+        this.drawStar(graphics, x, y, 5, s, s * 0.5);
+        break;
+      default:
+        graphics.fillCircle(x, y, s);
+    }
+  }
+
+  private drawStar(graphics: Phaser.GameObjects.Graphics, x: number, y: number, points: number, outerRadius: number, innerRadius: number) {
+    graphics.beginPath();
+    for (let i = 0; i < points * 2; i++) {
+      const radius = i % 2 === 0 ? outerRadius : innerRadius;
+      const angle = (Math.PI / points) * i - Math.PI / 2;
+      const px = x + Math.cos(angle) * radius;
+      const py = y + Math.sin(angle) * radius;
+      if (i === 0) graphics.moveTo(px, py);
+      else graphics.lineTo(px, py);
+    }
+    graphics.closePath();
+    graphics.fillPath();
+  }
+
+  private drawStarShape(graphics: Phaser.GameObjects.Graphics, x: number, y: number, points: number, outerRadius: number, innerRadius: number) {
+    graphics.beginPath();
+    for (let i = 0; i < points * 2; i++) {
+      const radius = i % 2 === 0 ? outerRadius : innerRadius;
+      const angle = (Math.PI / points) * i - Math.PI / 2;
+      const px = x + Math.cos(angle) * radius;
+      const py = y + Math.sin(angle) * radius;
+      if (i === 0) graphics.moveTo(px, py);
+      else graphics.lineTo(px, py);
+    }
+    graphics.closePath();
+    graphics.fillPath();
   }
 
   private massToRadius(mass: number): number {
-    return Math.max(20, Math.sqrt(mass) * 3);
+    return Math.max(22, Math.sqrt(mass) * 3.2);
   }
 
   update() {
     if (!this.playerCircle || !this.playerData || this.playerData.isEliminated) return;
 
     this.updateCameraZoom();
+    
+    const currentLevel = this.getPlayerLevel(this.playerData.mass);
+    if (currentLevel > this.lastLevel) {
+      this.showLevelUp(currentLevel);
+      this.lastLevel = currentLevel;
+    }
 
     const speed = Math.max(2, 8 - (this.playerData.mass / 100));
     const dx = this.targetX - this.playerData.x;
@@ -421,20 +658,31 @@ class MainScene extends Phaser.Scene {
       const dy = container.y - this.playerData.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
-      const objRadius = (container.getData('radius') as number) || 10;
-      const tier = container.getData('tier') as keyof typeof CONSUMABLE_TIERS;
+      const objSize = (container.getData('size') as number) || 10;
+      const value = container.getData('value') as number;
       
-      const minMassRequired = CONSUMABLE_TIERS[tier]?.minMass || 0;
+      const tier = getValueTier(value);
+      const minMassRequired = VALUE_TIERS[tier].minMass;
       if (this.playerData.mass < minMassRequired) return;
       
-      if (distance < playerRadius - objRadius / 2) {
-        const value = container.getData('value') as number;
+      if (distance < playerRadius - objSize / 2) {
+        const color = container.getData('color') as number;
+        
+        this.createAbsorbEffect(container.x, container.y, color, objSize);
+        
+        const bobTween = this.consumableTweens.get(objectId);
+        if (bobTween) {
+          bobTween.stop();
+          this.consumableTweens.delete(objectId);
+        }
         
         this.tweens.add({
           targets: container,
+          x: this.playerData.x,
+          y: this.playerData.y,
           scale: 0,
           alpha: 0,
-          duration: 150,
+          duration: 100,
           ease: 'Power2',
           onComplete: () => {
             container.destroy();
@@ -445,6 +693,29 @@ class MainScene extends Phaser.Scene {
         this.onConsumeObject(objectId, value);
       }
     });
+  }
+
+  private createAbsorbEffect(x: number, y: number, color: number, size: number) {
+    const particleCount = Math.min(8, Math.max(3, Math.floor(size / 5)));
+    
+    for (let i = 0; i < particleCount; i++) {
+      const particle = this.add.graphics();
+      particle.fillStyle(color, 0.8);
+      particle.fillCircle(0, 0, 3 + Math.random() * 3);
+      particle.setPosition(x + (Math.random() - 0.5) * size, y + (Math.random() - 0.5) * size);
+      particle.setDepth(200);
+      
+      this.tweens.add({
+        targets: particle,
+        x: this.playerData.x,
+        y: this.playerData.y,
+        alpha: 0,
+        scale: 0.5,
+        duration: 200 + Math.random() * 100,
+        ease: 'Power2',
+        onComplete: () => particle.destroy(),
+      });
+    }
   }
 
   private checkPlayerCollisions() {
@@ -466,9 +737,11 @@ class MainScene extends Phaser.Scene {
         if (this.playerData.mass > otherPlayer.mass * 1.1) {
           this.tweens.add({
             targets: container,
+            x: this.playerData.x,
+            y: this.playerData.y,
             scale: 0,
             alpha: 0,
-            duration: 300,
+            duration: 250,
             ease: 'Power2',
             onComplete: () => {
               container.destroy();
@@ -484,23 +757,50 @@ class MainScene extends Phaser.Scene {
   }
 
   private createEliminationParticles(x: number, y: number, color: string) {
-    const colorNum = PLAYER_COLORS[color] || 0xef4444;
+    const colorSet = PLAYER_COLORS[color] || { main: 0xef4444, dark: 0xdc2626, light: 0xf87171 };
     
-    for (let i = 0; i < 8; i++) {
-      const particle = this.add.circle(x, y, 5, colorNum);
-      const angle = (i / 8) * Math.PI * 2;
+    for (let i = 0; i < 16; i++) {
+      const particleColor = [colorSet.main, colorSet.light, 0xFFFFFF][Math.floor(Math.random() * 3)];
+      const particle = this.add.graphics();
+      const size = 4 + Math.random() * 8;
+      
+      particle.fillStyle(particleColor, 1);
+      if (Math.random() > 0.5) {
+        particle.fillCircle(0, 0, size);
+      } else {
+        this.drawStarShape(particle, 0, 0, 4, size, size / 2);
+      }
+      
+      particle.setPosition(x, y);
+      particle.setDepth(300);
+      
+      const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.5;
+      const dist = 40 + Math.random() * 60;
       
       this.tweens.add({
         targets: particle,
-        x: x + Math.cos(angle) * 50,
-        y: y + Math.sin(angle) * 50,
+        x: x + Math.cos(angle) * dist,
+        y: y + Math.sin(angle) * dist,
         alpha: 0,
         scale: 0,
-        duration: 400,
+        rotation: Math.random() * Math.PI,
+        duration: 400 + Math.random() * 200,
         ease: 'Power2',
         onComplete: () => particle.destroy(),
       });
     }
+    
+    const flash = this.add.circle(x, y, 50, 0xFFFFFF, 0.6);
+    flash.setDepth(299);
+    
+    this.tweens.add({
+      targets: flash,
+      scale: 2,
+      alpha: 0,
+      duration: 300,
+      ease: 'Power2',
+      onComplete: () => flash.destroy(),
+    });
   }
 
   updatePlayerData(player: PlayerState) {
@@ -508,22 +808,47 @@ class MainScene extends Phaser.Scene {
     
     if (this.playerCircle) {
       const radius = this.massToRadius(player.mass);
-      const circle = this.playerCircle.getData('circle') as Phaser.GameObjects.Arc;
-      const glow = this.playerCircle.getData('glow') as Phaser.GameObjects.Arc;
+      const oldRadius = this.playerCircle.getData('radius') as number || radius;
+      const colorSet = this.playerCircle.getData('colorSet') as { main: number; dark: number; light: number };
+      
+      const mainCircle = this.playerCircle.getData('mainCircle') as Phaser.GameObjects.Graphics;
+      const shadow = this.playerCircle.getData('shadow') as Phaser.GameObjects.Ellipse;
+      const highlight = this.playerCircle.getData('highlight') as Phaser.GameObjects.Ellipse;
       const massText = this.playerCircle.getData('massText') as Phaser.GameObjects.Text;
       const nameText = this.playerCircle.getData('nameText') as Phaser.GameObjects.Text;
+      const nameTag = this.playerCircle.getData('nameTag') as Phaser.GameObjects.Graphics;
       
-      this.tweens.add({
-        targets: [circle, glow],
-        radius: radius,
-        duration: 200,
-        ease: 'Power2',
-      });
+      if (radius !== oldRadius) {
+        this.drawGradientCircle(mainCircle, 0, 0, radius, colorSet);
+        
+        shadow.setSize(radius * 2, radius * 1.2);
+        highlight.setPosition(-radius * 0.25, -radius * 0.25);
+        highlight.setSize(radius * 0.5, radius * 0.35);
+        
+        const name = player.name || 'You';
+        const nameWidth = name.length * 8 + 16;
+        nameTag.clear();
+        nameTag.fillStyle(0x000000, 0.6);
+        nameTag.fillRoundedRect(-nameWidth / 2, -radius - 30, nameWidth, 20, 6);
+        
+        nameText.setY(-radius - 20);
+        
+        this.playerCircle.setData('radius', radius);
+        
+        if (radius > oldRadius) {
+          this.tweens.add({
+            targets: this.playerCircle,
+            scaleX: 1.1,
+            scaleY: 1.1,
+            duration: 100,
+            yoyo: true,
+            ease: 'Power2',
+          });
+        }
+      }
       
-      glow.setRadius(radius + 10);
       massText.setText(player.mass.toString());
       massText.setFontSize(Math.max(14, radius / 2));
-      nameText.setY(-radius - 15);
     }
   }
 
@@ -558,10 +883,13 @@ class MainScene extends Phaser.Scene {
       });
       
       const radius = this.massToRadius(player.mass);
-      const circle = container.getData('circle') as Phaser.GameObjects.Arc;
+      const colorSet = container.getData('colorSet') as { main: number; dark: number; light: number };
+      const mainCircle = container.getData('mainCircle') as Phaser.GameObjects.Graphics;
+      const shadow = container.getData('shadow') as Phaser.GameObjects.Ellipse;
       const massText = container.getData('massText') as Phaser.GameObjects.Text;
       
-      circle.setRadius(radius);
+      this.drawGradientCircle(mainCircle, 0, 0, radius, colorSet);
+      shadow.setSize(radius * 2, radius * 1.2);
       massText.setText(player.mass.toString());
     });
   }
@@ -571,6 +899,11 @@ class MainScene extends Phaser.Scene {
     
     consumables.forEach(obj => {
       if (obj.consumed) {
+        const bobTween = this.consumableTweens.get(obj.id);
+        if (bobTween) {
+          bobTween.stop();
+          this.consumableTweens.delete(obj.id);
+        }
         const container = this.consumableObjects.get(obj.id);
         if (container) {
           container.destroy();
@@ -583,6 +916,35 @@ class MainScene extends Phaser.Scene {
         this.addConsumable(obj);
       }
     });
+  }
+
+  shutdown() {
+    this.tweens.killAll();
+    
+    this.consumableTweens.forEach(tween => {
+      if (tween && tween.isPlaying()) {
+        tween.stop();
+      }
+    });
+    this.consumableTweens.clear();
+    
+    this.consumableObjects.forEach(container => container.destroy());
+    this.consumableObjects.clear();
+    
+    this.otherPlayers.forEach(container => container.destroy());
+    this.otherPlayers.clear();
+    
+    if (this.playerCircle) {
+      this.playerCircle.destroy();
+    }
+    
+    if (this.levelUpText) {
+      this.levelUpText.destroy();
+      this.levelUpText = null;
+    }
+    
+    this.input.off('pointermove', this.handlePointerMove, this);
+    this.input.keyboard?.off('keydown', this.handleKeyDown, this);
   }
 }
 
@@ -632,7 +994,7 @@ export function GameCanvas({
       parent: containerRef.current,
       width: window.innerWidth,
       height: window.innerHeight,
-      backgroundColor: '#1a1a2e',
+      backgroundColor: '#E8F4E8',
       physics: {
         default: 'arcade',
         arcade: {
