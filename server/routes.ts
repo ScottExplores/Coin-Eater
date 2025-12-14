@@ -124,8 +124,30 @@ export async function registerRoutes(
   // End a round and declare winner
   app.post("/api/rounds/:roundId/end", async (req, res) => {
     try {
-      const { winnerId } = req.body;
+      const { winnerId, winnerWallet, winnerEarnings, eliminationCounts } = req.body;
       const round = await storage.endRound(req.params.roundId, winnerId);
+      
+      // Update winner's player stats using SQL-precise arithmetic
+      if (winnerWallet && typeof winnerWallet === 'string') {
+        await storage.getOrCreatePlayer(winnerWallet);
+        await storage.incrementPlayerStats(winnerWallet, 1, 1, 0);
+        // Validate winnerEarnings is a valid numeric string
+        if (winnerEarnings && typeof winnerEarnings === 'string' && !isNaN(Number(winnerEarnings))) {
+          await storage.addPlayerEarnings(winnerWallet, winnerEarnings);
+        }
+      }
+      
+      // Update elimination counts for all players using SQL-precise arithmetic
+      if (eliminationCounts && typeof eliminationCounts === 'object') {
+        for (const [wallet, count] of Object.entries(eliminationCounts)) {
+          // Validate wallet is string and count is a number
+          if (typeof wallet === 'string' && typeof count === 'number' && Number.isInteger(count) && count > 0) {
+            await storage.getOrCreatePlayer(wallet);
+            await storage.incrementPlayerStats(wallet, 0, 0, count);
+          }
+        }
+      }
+      
       res.json(round);
     } catch (error) {
       res.status(500).json({ message: "Failed to end round" });
@@ -142,6 +164,49 @@ export async function registerRoutes(
       res.json(round);
     } catch (error) {
       res.status(500).json({ message: "Failed to get round" });
+    }
+  });
+
+  // Get leaderboard
+  app.get("/api/leaderboard", async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 10;
+      const leaderboard = await storage.getLeaderboard(limit);
+      res.json(leaderboard);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get leaderboard" });
+    }
+  });
+
+  // Get player stats by wallet address
+  app.get("/api/players/:walletAddress", async (req, res) => {
+    try {
+      const player = await storage.getOrCreatePlayer(req.params.walletAddress);
+      res.json(player);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get player stats" });
+    }
+  });
+
+  // Record game participation (increment totalGames for non-winners)
+  app.post("/api/players/:walletAddress/game-played", async (req, res) => {
+    try {
+      const { highestMass } = req.body;
+      const walletAddress = req.params.walletAddress;
+      const player = await storage.getOrCreatePlayer(walletAddress);
+      
+      // Increment games using SQL-precise arithmetic
+      await storage.incrementPlayerStats(walletAddress, 0, 1, 0);
+      
+      // Update highest mass if new record
+      if (highestMass && highestMass > (player.highestMass || 0)) {
+        await storage.updatePlayerStats(walletAddress, { highestMass });
+      }
+      
+      const updated = await storage.getOrCreatePlayer(walletAddress);
+      res.json(updated);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to record game played" });
     }
   });
 

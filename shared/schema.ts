@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, relations } from "drizzle-orm";
 import { pgTable, text, varchar, integer, decimal, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -46,6 +46,35 @@ export const stakes = pgTable("stakes", {
 export const insertStakeSchema = createInsertSchema(stakes).omit({ id: true });
 export type InsertStake = z.infer<typeof insertStakeSchema>;
 export type Stake = typeof stakes.$inferSelect;
+
+// Player Statistics (for leaderboard)
+export const players = pgTable("players", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  walletAddress: text("wallet_address").notNull().unique(),
+  totalWins: integer("total_wins").notNull().default(0),
+  totalGames: integer("total_games").notNull().default(0),
+  totalEarnings: decimal("total_earnings", { precision: 36, scale: 18 }).notNull().default("0"),
+  totalEliminations: integer("total_eliminations").notNull().default(0),
+  highestMass: integer("highest_mass").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+  lastPlayedAt: timestamp("last_played_at"),
+});
+
+export const insertPlayerSchema = createInsertSchema(players).omit({ id: true, createdAt: true });
+export type InsertPlayer = z.infer<typeof insertPlayerSchema>;
+export type Player = typeof players.$inferSelect;
+
+// Relations
+export const gameRoundsRelations = relations(gameRounds, ({ many }) => ({
+  stakes: many(stakes),
+}));
+
+export const stakesRelations = relations(stakes, ({ one }) => ({
+  round: one(gameRounds, {
+    fields: [stakes.roundId],
+    references: [gameRounds.id],
+  }),
+}));
 
 // Frontend Types for Game State
 export interface PlayerState {
