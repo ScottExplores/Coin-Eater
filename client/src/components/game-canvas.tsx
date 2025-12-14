@@ -42,21 +42,33 @@ class MainScene extends Phaser.Scene {
   }
 
   init(data: {
-    player: PlayerState;
-    players: PlayerState[];
-    consumables: ConsumableObject[];
-    onPlayerMove: (x: number, y: number) => void;
-    onConsumeObject: (objectId: string, value: number) => void;
-    onEliminatePlayer: (playerId: string) => void;
+    player?: PlayerState;
+    players?: PlayerState[];
+    consumables?: ConsumableObject[];
+    onPlayerMove?: (x: number, y: number) => void;
+    onConsumeObject?: (objectId: string, value: number) => void;
+    onEliminatePlayer?: (playerId: string) => void;
   }) {
-    this.playerData = data.player;
-    this.allPlayers = data.players;
-    this.allConsumables = data.consumables;
-    this.onPlayerMove = data.onPlayerMove;
-    this.onConsumeObject = data.onConsumeObject;
-    this.onEliminatePlayer = data.onEliminatePlayer;
-    this.targetX = data.player.x;
-    this.targetY = data.player.y;
+    if (data.player) {
+      this.playerData = data.player;
+      this.targetX = data.player.x;
+      this.targetY = data.player.y;
+    }
+    if (data.players) {
+      this.allPlayers = data.players;
+    }
+    if (data.consumables) {
+      this.allConsumables = data.consumables;
+    }
+    if (data.onPlayerMove) {
+      this.onPlayerMove = data.onPlayerMove;
+    }
+    if (data.onConsumeObject) {
+      this.onConsumeObject = data.onConsumeObject;
+    }
+    if (data.onEliminatePlayer) {
+      this.onEliminatePlayer = data.onEliminatePlayer;
+    }
   }
 
   create() {
@@ -69,7 +81,9 @@ class MainScene extends Phaser.Scene {
     this.createPlayerCircle();
     
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-    this.cameras.main.startFollow(this.playerCircle, true, 0.1, 0.1);
+    if (this.playerCircle) {
+      this.cameras.main.startFollow(this.playerCircle, true, 0.1, 0.1);
+    }
     this.cameras.main.setZoom(1);
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
@@ -79,6 +93,7 @@ class MainScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
+      if (!this.playerData) return;
       const speed = 50;
       switch (event.key.toLowerCase()) {
         case 'w':
@@ -119,6 +134,7 @@ class MainScene extends Phaser.Scene {
   }
 
   private createPlayerCircle() {
+    if (!this.playerData) return;
     const radius = this.massToRadius(this.playerData.mass);
     const color = PLAYER_COLORS[this.playerData.color] || 0x3b82f6;
     
@@ -159,6 +175,7 @@ class MainScene extends Phaser.Scene {
   }
 
   private createOtherPlayers() {
+    if (!this.playerData) return;
     this.allPlayers.forEach(player => {
       if (player.id === this.playerData.id || player.isEliminated) return;
       this.addOtherPlayer(player);
@@ -252,7 +269,7 @@ class MainScene extends Phaser.Scene {
   }
 
   update() {
-    if (!this.playerCircle || this.playerData.isEliminated) return;
+    if (!this.playerCircle || !this.playerData || this.playerData.isEliminated) return;
 
     const speed = Math.max(2, 8 - (this.playerData.mass / 100));
     const dx = this.targetX - this.playerData.x;
@@ -278,6 +295,7 @@ class MainScene extends Phaser.Scene {
   }
 
   private checkConsumableCollisions() {
+    if (!this.playerData) return;
     const playerRadius = this.massToRadius(this.playerData.mass);
     
     this.consumableObjects.forEach((container, objectId) => {
@@ -309,6 +327,7 @@ class MainScene extends Phaser.Scene {
   }
 
   private checkPlayerCollisions() {
+    if (!this.playerData) return;
     const playerRadius = this.massToRadius(this.playerData.mass);
     
     this.otherPlayers.forEach((container, playerId) => {
@@ -389,6 +408,7 @@ class MainScene extends Phaser.Scene {
 
   updatePlayers(players: PlayerState[]) {
     this.allPlayers = players;
+    if (!this.playerData) return;
     
     players.forEach(player => {
       if (player.id === this.playerData.id) return;

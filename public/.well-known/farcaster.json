@@ -1,0 +1,20 @@
+{
+  "accountAssociation": {
+    "header": "",
+    "payload": "",
+    "signature": ""
+  },
+  "miniapp": {
+    "version": "1",
+    "name": "CoinEater",
+    "homeUrl": "https://coineater.replit.app",
+    "iconUrl": "https://coineater.replit.app/icon.png",
+    "splashImageUrl": "https://coineater.replit.app/splash.png",
+    "splashBackgroundColor": "#1a1a2e",
+    "subtitle": "Stake. Eat. Win.",
+    "description": "A competitive Web3 mini-game on Base Network. Stake tokens, grow by consuming objects, eliminate opponents!",
+    "primaryCategory": "games",
+    "tags": ["game", "web3", "base", "defi"],
+    "tagline": "The last player wins 90%"
+  }
+}
