@@ -7,6 +7,8 @@ import { Leaderboard } from "@/components/leaderboard";
 import { StakingModal } from "@/components/staking-modal";
 import { WinnerModal } from "@/components/winner-modal";
 import { WalletConnect } from "@/components/wallet-connect";
+import { ModeSelection } from "@/components/mode-selection";
+import { StoreModal } from "@/components/store-modal";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { truncateAddress, calculateMass } from "@/lib/web3";
@@ -17,7 +19,10 @@ import {
   type PlayerState, 
   type ConsumableObject,
   type StakingFormData,
-  type GameState 
+  type GameState,
+  type GameMode,
+  type StoreItem,
+  type PlayerInventory
 } from "@shared/schema";
 
 const PLAYER_COLORS = [
@@ -30,21 +35,150 @@ const BOT_NAMES = [
   'BaseChad', 'EthMaxi', 'NFTLord', 'GasSaver'
 ];
 
+const WORLD_SIZE = 3000;
+
+const DEFAULT_STORE_ITEMS: StoreItem[] = [
+  {
+    id: 'speed-boost-1',
+    name: 'Speed Boost I',
+    description: 'Move 10% faster',
+    category: 'upgrade',
+    price: 500,
+    currency: 'coins',
+    icon: 'zap',
+    effect: { type: 'speed', value: 10 },
+    unlocked: true,
+    owned: false,
+  },
+  {
+    id: 'speed-boost-2',
+    name: 'Speed Boost II',
+    description: 'Move 20% faster',
+    category: 'upgrade',
+    price: 1500,
+    currency: 'coins',
+    icon: 'zap',
+    effect: { type: 'speed', value: 20 },
+    unlocked: true,
+    owned: false,
+  },
+  {
+    id: 'mass-gain-1',
+    name: 'Hungry I',
+    description: 'Gain 15% more mass from food',
+    category: 'upgrade',
+    price: 750,
+    currency: 'coins',
+    icon: 'zap',
+    effect: { type: 'mass_gain', value: 15 },
+    unlocked: true,
+    owned: false,
+  },
+  {
+    id: 'skin-base-blue',
+    name: 'Base Blue',
+    description: 'Official Base network colors',
+    category: 'skin',
+    price: 1000,
+    currency: 'coins',
+    icon: 'palette',
+    skinData: { color: '#0052FF', gradient: ['#0052FF', '#0BC5EA'], glow: true },
+    unlocked: true,
+    owned: false,
+  },
+  {
+    id: 'skin-gold',
+    name: 'Golden Champion',
+    description: 'Show off your wealth',
+    category: 'skin',
+    price: 50,
+    currency: 'gems',
+    icon: 'palette',
+    skinData: { color: '#F6C851', gradient: ['#F6C851', '#FF9500'], glow: true },
+    unlocked: true,
+    owned: false,
+  },
+  {
+    id: 'powerup-shield',
+    name: 'Shield',
+    description: 'Protect from elimination for 5 seconds',
+    category: 'powerup',
+    price: 200,
+    currency: 'coins',
+    icon: 'rocket',
+    unlocked: true,
+    owned: false,
+  },
+];
+
+const DEFAULT_INVENTORY: PlayerInventory = {
+  walletAddress: '',
+  coins: 1000,
+  gems: 10,
+  ownedItems: [],
+  equippedSkin: null,
+  equippedUpgrades: [],
+  stats: {
+    gamesPlayed: 0,
+    totalMassGained: 0,
+    highScore: 0,
+    objectsConsumed: 0,
+  },
+};
+
 function generateConsumables(count: number): ConsumableObject[] {
-  const types: Array<'dust' | 'trash' | 'tree'> = ['dust', 'trash', 'tree'];
-  const values = { dust: 2, trash: 8, tree: 15 };
+  const consumables: ConsumableObject[] = [];
   
-  return Array.from({ length: count }, (_, i) => {
-    const type = types[Math.floor(Math.random() * 3)];
-    return {
-      id: `obj-${i}`,
-      type,
-      x: Math.random() * 1800 + 100,
-      y: Math.random() * 1800 + 100,
-      value: values[type],
+  const smallCount = Math.floor(count * 0.60);
+  const mediumCount = Math.floor(count * 0.25);
+  const largeCount = Math.floor(count * 0.12);
+  const epicCount = count - smallCount - mediumCount - largeCount;
+  
+  for (let i = 0; i < smallCount; i++) {
+    consumables.push({
+      id: `obj-small-${i}`,
+      type: 'dust',
+      x: Math.random() * (WORLD_SIZE - 200) + 100,
+      y: Math.random() * (WORLD_SIZE - 200) + 100,
+      value: 2 + Math.floor(Math.random() * 7),
       consumed: false,
-    };
-  });
+    });
+  }
+  
+  for (let i = 0; i < mediumCount; i++) {
+    consumables.push({
+      id: `obj-medium-${i}`,
+      type: 'trash',
+      x: Math.random() * (WORLD_SIZE - 200) + 100,
+      y: Math.random() * (WORLD_SIZE - 200) + 100,
+      value: 10 + Math.floor(Math.random() * 10),
+      consumed: false,
+    });
+  }
+  
+  for (let i = 0; i < largeCount; i++) {
+    consumables.push({
+      id: `obj-large-${i}`,
+      type: 'tree',
+      x: Math.random() * (WORLD_SIZE - 200) + 100,
+      y: Math.random() * (WORLD_SIZE - 200) + 100,
+      value: 20 + Math.floor(Math.random() * 15),
+      consumed: false,
+    });
+  }
+  
+  for (let i = 0; i < epicCount; i++) {
+    consumables.push({
+      id: `obj-epic-${i}`,
+      type: 'tree',
+      x: Math.random() * (WORLD_SIZE - 200) + 100,
+      y: Math.random() * (WORLD_SIZE - 200) + 100,
+      value: 35 + Math.floor(Math.random() * 20),
+      consumed: false,
+    });
+  }
+  
+  return consumables;
 }
 
 function generateBots(count: number, playerColor: string): PlayerState[] {
@@ -53,8 +187,8 @@ function generateBots(count: number, playerColor: string): PlayerState[] {
   return Array.from({ length: count }, (_, i) => ({
     id: `bot-${i}`,
     walletAddress: `0x${'0'.repeat(36)}${i.toString().padStart(4, '0')}`,
-    x: Math.random() * 1600 + 200,
-    y: Math.random() * 1600 + 200,
+    x: Math.random() * (WORLD_SIZE - 400) + 200,
+    y: Math.random() * (WORLD_SIZE - 400) + 200,
     mass: 50 + Math.floor(Math.random() * 100),
     energy: 100,
     consumedObjects: 0,
@@ -70,7 +204,8 @@ export default function GamePage() {
   
   const [demoMode, setDemoMode] = useState(false);
   const [demoAddress, setDemoAddress] = useState<string | null>(null);
-  const [gameState, setGameState] = useState<GameState['status']>('staking');
+  const [gameState, setGameState] = useState<'mode_select' | GameState['status']>('mode_select');
+  const [gameMode, setGameMode] = useState<GameMode | null>(null);
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [players, setPlayers] = useState<PlayerState[]>([]);
   const [consumables, setConsumables] = useState<ConsumableObject[]>([]);
@@ -80,9 +215,14 @@ export default function GamePage() {
   const [winner, setWinner] = useState<PlayerState | null>(null);
   const [isStaking, setIsStaking] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);
+  const [showStore, setShowStore] = useState(false);
+  const [inventory, setInventory] = useState<PlayerInventory>(DEFAULT_INVENTORY);
+  const [storeItems, setStoreItems] = useState<StoreItem[]>(DEFAULT_STORE_ITEMS);
+  const [coinsEarned, setCoinsEarned] = useState(0);
 
   const currentRoundRef = useRef<GameRound | null>(null);
   const playerStakeRef = useRef<Stake | null>(null);
+  const initialMassRef = useRef(0);
 
   const walletAddress = demoMode ? demoAddress : address;
   const walletConnected = demoMode ? !!demoAddress : isConnected;
@@ -153,7 +293,7 @@ export default function GamePage() {
               setWinner(gameWinner);
               setGameState('ended');
               
-              if (currentRoundRef.current) {
+              if (currentRoundRef.current && gameMode === 'multiplayer') {
                 endRoundMutation.mutate({
                   roundId: currentRoundRef.current.id,
                   winnerId: gameWinner.id,
@@ -167,7 +307,7 @@ export default function GamePage() {
       }, 1000);
     }
     return () => clearInterval(timer);
-  }, [gameState, timeRemaining, players, endRoundMutation]);
+  }, [gameState, timeRemaining, players, endRoundMutation, gameMode]);
 
   useEffect(() => {
     let botInterval: NodeJS.Timeout;
@@ -179,8 +319,8 @@ export default function GamePage() {
             
             const moveX = (Math.random() - 0.5) * 30;
             const moveY = (Math.random() - 0.5) * 30;
-            const newX = Math.max(50, Math.min(1950, p.x + moveX));
-            const newY = Math.max(50, Math.min(1950, p.y + moveY));
+            const newX = Math.max(50, Math.min(WORLD_SIZE - 50, p.x + moveX));
+            const newY = Math.max(50, Math.min(WORLD_SIZE - 50, p.y + moveY));
             
             const massGain = Math.random() < 0.1 ? Math.floor(Math.random() * 5) : 0;
             
@@ -198,6 +338,52 @@ export default function GamePage() {
     return () => clearInterval(botInterval);
   }, [gameState, player?.id]);
 
+  const startSoloGame = useCallback(() => {
+    if (!walletAddress) return;
+    
+    const playerColor = PLAYER_COLORS[0];
+    const initialMass = 100;
+    initialMassRef.current = initialMass;
+    
+    const newPlayer: PlayerState = {
+      id: 'solo-player',
+      walletAddress: walletAddress,
+      x: WORLD_SIZE / 2,
+      y: WORLD_SIZE / 2,
+      mass: initialMass,
+      energy: 100,
+      consumedObjects: 0,
+      isEliminated: false,
+      color: playerColor,
+      name: truncateAddress(walletAddress),
+    };
+    
+    const bots = generateBots(7, playerColor);
+    const newConsumables = generateConsumables(150);
+    
+    setPlayer(newPlayer);
+    setPlayers([newPlayer, ...bots]);
+    setConsumables(newConsumables);
+    setTotalPot("0");
+    setTimeRemaining(180);
+    setCoinsEarned(0);
+    setGameState('playing');
+    
+    toast({
+      title: "Solo Game Started",
+      description: "Grow big and earn coins!",
+    });
+  }, [walletAddress, toast]);
+
+  const handleSelectMode = useCallback((mode: GameMode) => {
+    setGameMode(mode);
+    if (mode === 'solo') {
+      startSoloGame();
+    } else {
+      setGameState('staking');
+    }
+  }, [startSoloGame]);
+
   const handleStake = useCallback(async (data: StakingFormData) => {
     if (!walletAddress || !currentRoundRef.current) return;
     
@@ -214,13 +400,14 @@ export default function GamePage() {
       playerStakeRef.current = stakeResult;
       
       const initialMass = calculateMass(data.amount);
+      initialMassRef.current = initialMass;
       const playerColor = PLAYER_COLORS[0];
       
       const newPlayer: PlayerState = {
         id: stakeResult.id,
         walletAddress: walletAddress,
-        x: 1000,
-        y: 1000,
+        x: WORLD_SIZE / 2,
+        y: WORLD_SIZE / 2,
         mass: initialMass,
         energy: 100,
         consumedObjects: 0,
@@ -230,7 +417,7 @@ export default function GamePage() {
       };
       
       const bots = generateBots(5, playerColor);
-      const newConsumables = generateConsumables(100);
+      const newConsumables = generateConsumables(150);
       
       const botStakes = bots.reduce((sum, bot) => sum + (bot.mass / 10), 0);
       const playerStake = parseFloat(data.amount);
@@ -284,7 +471,11 @@ export default function GamePage() {
         ? { ...p, mass: p.mass + value, consumedObjects: p.consumedObjects + 1 }
         : p
     ));
-  }, [player?.id]);
+
+    if (gameMode === 'solo') {
+      setCoinsEarned(prev => prev + Math.floor(value * 0.5));
+    }
+  }, [player?.id, gameMode]);
 
   const handleEliminatePlayer = useCallback((playerId: string) => {
     const eliminated = players.find(p => p.id === playerId);
@@ -304,6 +495,10 @@ export default function GamePage() {
       title: "Player Eliminated!",
       description: `+${massGain} mass from ${eliminated.name}`,
     });
+
+    if (gameMode === 'solo') {
+      setCoinsEarned(prev => prev + Math.floor(massGain * 2));
+    }
     
     const alivePlayers = players.filter(p => !p.isEliminated && p.id !== playerId);
     if (alivePlayers.length === 1) {
@@ -311,14 +506,14 @@ export default function GamePage() {
       setWinner(gameWinner);
       setGameState('ended');
       
-      if (currentRoundRef.current) {
+      if (currentRoundRef.current && gameMode === 'multiplayer') {
         endRoundMutation.mutate({
           roundId: currentRoundRef.current.id,
           winnerId: gameWinner.id,
         });
       }
     }
-  }, [players, player?.id, toast, endRoundMutation]);
+  }, [players, player?.id, toast, endRoundMutation, gameMode]);
 
   const handleClaimPrize = useCallback(async () => {
     setIsClaiming(true);
@@ -326,10 +521,33 @@ export default function GamePage() {
     try {
       await new Promise(resolve => setTimeout(resolve, 2000));
       
-      toast({
-        title: "Prize Claimed!",
-        description: "Tokens have been transferred to your wallet",
-      });
+      if (gameMode === 'solo' && player) {
+        const massGained = player.mass - initialMassRef.current;
+        const bonusCoins = winner?.id === player.id ? 500 : 100;
+        const totalCoins = coinsEarned + bonusCoins;
+        
+        setInventory(prev => ({
+          ...prev,
+          coins: prev.coins + totalCoins,
+          stats: {
+            ...prev.stats,
+            gamesPlayed: prev.stats.gamesPlayed + 1,
+            totalMassGained: prev.stats.totalMassGained + massGained,
+            highScore: Math.max(prev.stats.highScore, player.mass),
+            objectsConsumed: prev.stats.objectsConsumed + player.consumedObjects,
+          },
+        }));
+        
+        toast({
+          title: "Coins Earned!",
+          description: `+${totalCoins} coins added to your wallet`,
+        });
+      } else {
+        toast({
+          title: "Prize Claimed!",
+          description: "Tokens have been transferred to your wallet",
+        });
+      }
     } catch {
       toast({
         title: "Claim Failed",
@@ -339,10 +557,11 @@ export default function GamePage() {
     } finally {
       setIsClaiming(false);
     }
-  }, [toast]);
+  }, [toast, gameMode, player, winner, coinsEarned]);
 
   const handlePlayAgain = useCallback(() => {
-    setGameState('staking');
+    setGameState('mode_select');
+    setGameMode(null);
     setPlayer(null);
     setPlayers([]);
     setConsumables([]);
@@ -350,18 +569,75 @@ export default function GamePage() {
     setTotalPot("0");
     setTimeRemaining(180);
     setRoundNumber(prev => prev + 1);
+    setCoinsEarned(0);
     currentRoundRef.current = null;
     playerStakeRef.current = null;
     queryClient.invalidateQueries({ queryKey: ['/api/rounds/current'] });
   }, []);
 
   const handleExit = useCallback(() => {
-    if (gameState === 'playing') {
+    if (gameState === 'playing' && gameMode === 'multiplayer') {
       const confirmed = window.confirm('Are you sure? You will forfeit your stake!');
       if (!confirmed) return;
     }
     handlePlayAgain();
-  }, [gameState, handlePlayAgain]);
+  }, [gameState, gameMode, handlePlayAgain]);
+
+  const handlePurchase = useCallback((itemId: string) => {
+    const item = storeItems.find(i => i.id === itemId);
+    if (!item) return;
+    
+    const canAfford = item.currency === 'coins' 
+      ? inventory.coins >= item.price 
+      : inventory.gems >= item.price;
+    
+    if (!canAfford) {
+      toast({
+        title: "Not Enough Funds",
+        description: `You need more ${item.currency} to purchase this item`,
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    setInventory(prev => ({
+      ...prev,
+      coins: item.currency === 'coins' ? prev.coins - item.price : prev.coins,
+      gems: item.currency === 'gems' ? prev.gems - item.price : prev.gems,
+      ownedItems: [...prev.ownedItems, itemId],
+    }));
+    
+    setStoreItems(prev => prev.map(i => 
+      i.id === itemId ? { ...i, owned: true } : i
+    ));
+    
+    toast({
+      title: "Purchase Complete!",
+      description: `You bought ${item.name}`,
+    });
+  }, [storeItems, inventory, toast]);
+
+  const handleEquip = useCallback((itemId: string) => {
+    const item = storeItems.find(i => i.id === itemId);
+    if (!item) return;
+    
+    if (item.category === 'skin') {
+      setInventory(prev => ({
+        ...prev,
+        equippedSkin: itemId,
+      }));
+    } else if (item.category === 'upgrade') {
+      setInventory(prev => ({
+        ...prev,
+        equippedUpgrades: [...prev.equippedUpgrades.filter(id => id !== itemId), itemId],
+      }));
+    }
+    
+    toast({
+      title: "Item Equipped",
+      description: `${item.name} is now active`,
+    });
+  }, [storeItems, toast]);
 
   if (!walletConnected) {
     return <WalletConnect onConnected={() => {}} onEnableDemoMode={enableDemoMode} />;
@@ -369,6 +645,15 @@ export default function GamePage() {
 
   return (
     <div className="min-h-screen bg-background overflow-hidden">
+      {gameState === 'mode_select' && walletAddress && (
+        <ModeSelection
+          walletAddress={walletAddress}
+          playerCoins={inventory.coins}
+          onSelectMode={handleSelectMode}
+          onOpenStore={() => setShowStore(true)}
+        />
+      )}
+
       {gameState === 'staking' && walletAddress && (
         <StakingModal
           tokens={tokens}
@@ -396,7 +681,7 @@ export default function GamePage() {
             player={player}
             playersAlive={players.filter(p => !p.isEliminated).length}
             totalPlayers={players.length}
-            totalPot={totalPot}
+            totalPot={gameMode === 'solo' ? `${coinsEarned} coins` : totalPot}
             timeRemaining={timeRemaining}
             roundNumber={roundNumber}
             walletAddress={walletAddress}
@@ -413,13 +698,22 @@ export default function GamePage() {
       {gameState === 'ended' && winner && (
         <WinnerModal
           winner={winner}
-          totalPot={totalPot}
+          totalPot={gameMode === 'solo' ? `${coinsEarned} coins earned!` : totalPot}
           isCurrentPlayer={winner.id === player?.id}
           onClaimPrize={handleClaimPrize}
           onPlayAgain={handlePlayAgain}
           isClaimLoading={isClaiming}
         />
       )}
+
+      <StoreModal
+        isOpen={showStore}
+        onClose={() => setShowStore(false)}
+        inventory={inventory}
+        storeItems={storeItems}
+        onPurchase={handlePurchase}
+        onEquip={handleEquip}
+      />
     </div>
   );
 }

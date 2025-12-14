@@ -11,9 +11,21 @@ interface GameCanvasProps {
   onEliminatePlayer: (playerId: string) => void;
 }
 
-const WORLD_WIDTH = 2000;
-const WORLD_HEIGHT = 2000;
+const WORLD_WIDTH = 3000;
+const WORLD_HEIGHT = 3000;
+
+const BASE_COLORS = {
+  primary: 0x0052FF,
+  secondary: 0x0BC5EA,
+  accent: 0xF6C851,
+  background: 0x0B1220,
+  grid: 0x1B2333,
+  gridLine: 0x2A3655,
+};
+
 const PLAYER_COLORS: Record<string, number> = {
+  '#0052FF': 0x0052FF,
+  '#0BC5EA': 0x0BC5EA,
   '#3b82f6': 0x3b82f6,
   '#ef4444': 0xef4444,
   '#22c55e': 0x22c55e,
@@ -22,6 +34,13 @@ const PLAYER_COLORS: Record<string, number> = {
   '#ec4899': 0xec4899,
   '#06b6d4': 0x06b6d4,
   '#f97316': 0xf97316,
+};
+
+const CONSUMABLE_TIERS = {
+  small: { minMass: 0, colors: [0x3381FF, 0x0BC5EA, 0x64B5F6] },
+  medium: { minMass: 20, colors: [0x0052FF, 0xF6C851, 0x22c55e] },
+  large: { minMass: 60, colors: [0x8b5cf6, 0xec4899, 0xF6C851] },
+  epic: { minMass: 120, colors: [0x0052FF, 0xFFD700] },
 };
 
 class MainScene extends Phaser.Scene {
@@ -36,6 +55,9 @@ class MainScene extends Phaser.Scene {
   private onEliminatePlayer!: (playerId: string) => void;
   private targetX: number = WORLD_WIDTH / 2;
   private targetY: number = WORLD_HEIGHT / 2;
+  private currentZoom: number = 1.8;
+  private targetZoom: number = 1.8;
+  private backgroundStars: Phaser.GameObjects.Graphics | null = null;
 
   constructor() {
     super({ key: 'MainScene' });
@@ -72,9 +94,10 @@ class MainScene extends Phaser.Scene {
   }
 
   create() {
-    this.cameras.main.setBackgroundColor(0x1a1a2e);
+    this.cameras.main.setBackgroundColor(BASE_COLORS.background);
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     
+    this.drawBackground();
     this.drawGrid();
     this.createConsumables();
     this.createOtherPlayers();
@@ -82,9 +105,11 @@ class MainScene extends Phaser.Scene {
     
     this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     if (this.playerCircle) {
-      this.cameras.main.startFollow(this.playerCircle, true, 0.1, 0.1);
+      this.cameras.main.startFollow(this.playerCircle, true, 0.08, 0.08);
     }
-    this.cameras.main.setZoom(1);
+    this.currentZoom = 1.8;
+    this.targetZoom = 1.8;
+    this.cameras.main.setZoom(this.currentZoom);
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
@@ -116,11 +141,30 @@ class MainScene extends Phaser.Scene {
     });
   }
 
+  private drawBackground() {
+    this.backgroundStars = this.add.graphics();
+    for (let i = 0; i < 200; i++) {
+      const x = Math.random() * WORLD_WIDTH;
+      const y = Math.random() * WORLD_HEIGHT;
+      const size = Math.random() * 2 + 1;
+      const alpha = Math.random() * 0.5 + 0.2;
+      this.backgroundStars.fillStyle(0xFFFFFF, alpha);
+      this.backgroundStars.fillCircle(x, y, size);
+    }
+    for (let i = 0; i < 30; i++) {
+      const x = Math.random() * WORLD_WIDTH;
+      const y = Math.random() * WORLD_HEIGHT;
+      const size = Math.random() * 4 + 2;
+      this.backgroundStars.fillStyle(BASE_COLORS.primary, 0.15);
+      this.backgroundStars.fillCircle(x, y, size);
+    }
+  }
+
   private drawGrid() {
     const graphics = this.add.graphics();
-    graphics.lineStyle(1, 0x2a2a4a, 0.3);
+    graphics.lineStyle(1, BASE_COLORS.gridLine, 0.25);
     
-    const gridSize = 50;
+    const gridSize = 60;
     for (let x = 0; x <= WORLD_WIDTH; x += gridSize) {
       graphics.lineBetween(x, 0, x, WORLD_HEIGHT);
     }
@@ -129,8 +173,27 @@ class MainScene extends Phaser.Scene {
     }
 
     const borderGraphics = this.add.graphics();
-    borderGraphics.lineStyle(4, 0x6366f1, 1);
+    borderGraphics.lineStyle(6, BASE_COLORS.primary, 0.8);
     borderGraphics.strokeRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    
+    const glowGraphics = this.add.graphics();
+    glowGraphics.lineStyle(12, BASE_COLORS.primary, 0.2);
+    glowGraphics.strokeRect(-3, -3, WORLD_WIDTH + 6, WORLD_HEIGHT + 6);
+  }
+  
+  private calculateZoom(): number {
+    if (!this.playerData) return 1.8;
+    const mass = this.playerData.mass;
+    const minZoom = 0.6;
+    const maxZoom = 1.8;
+    const zoomFactor = Math.max(minZoom, maxZoom - (mass / 800));
+    return Phaser.Math.Clamp(zoomFactor, minZoom, maxZoom);
+  }
+
+  private updateCameraZoom() {
+    this.targetZoom = this.calculateZoom();
+    this.currentZoom = Phaser.Math.Linear(this.currentZoom, this.targetZoom, 0.02);
+    this.cameras.main.setZoom(this.currentZoom);
   }
 
   private createPlayerCircle() {
@@ -228,40 +291,93 @@ class MainScene extends Phaser.Scene {
   private addConsumable(obj: ConsumableObject) {
     const container = this.add.container(obj.x, obj.y);
     
-    let graphics: Phaser.GameObjects.Graphics | Phaser.GameObjects.Circle;
+    const tier = this.getConsumableTier(obj.value);
+    const tierConfig = CONSUMABLE_TIERS[tier];
+    const color = tierConfig.colors[Math.floor(Math.random() * tierConfig.colors.length)];
     
-    switch (obj.type) {
-      case 'dust':
-        graphics = this.add.circle(0, 0, 8, 0x94a3b8, 0.6);
+    let radius: number;
+    let hasGlow = false;
+    let strokeWidth = 0;
+    let strokeColor = 0xFFFFFF;
+    
+    switch (tier) {
+      case 'small':
+        radius = 6 + Math.random() * 6;
         break;
-      case 'trash':
-        graphics = this.add.circle(0, 0, 20, 0x78716c);
-        (graphics as Phaser.GameObjects.Circle).setStrokeStyle(2, 0x57534e);
+      case 'medium':
+        radius = 14 + Math.random() * 8;
+        hasGlow = true;
+        strokeWidth = 2;
+        strokeColor = 0xFFFFFF;
         break;
-      case 'tree':
-        graphics = this.add.circle(0, 0, 30, 0x22c55e);
-        (graphics as Phaser.GameObjects.Circle).setStrokeStyle(3, 0x16a34a);
+      case 'large':
+        radius = 25 + Math.random() * 15;
+        hasGlow = true;
+        strokeWidth = 3;
+        strokeColor = BASE_COLORS.accent;
+        break;
+      case 'epic':
+        radius = 45 + Math.random() * 20;
+        hasGlow = true;
+        strokeWidth = 4;
+        strokeColor = 0xFFD700;
         break;
       default:
-        graphics = this.add.circle(0, 0, 10, 0x94a3b8);
+        radius = 8;
     }
     
-    container.add(graphics);
+    if (hasGlow) {
+      const glow = this.add.circle(0, 0, radius + 8, color, 0.2);
+      container.add(glow);
+      
+      this.tweens.add({
+        targets: glow,
+        alpha: { from: 0.15, to: 0.35 },
+        duration: 800 + Math.random() * 400,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+    
+    const circle = this.add.circle(0, 0, radius, color);
+    if (strokeWidth > 0) {
+      circle.setStrokeStyle(strokeWidth, strokeColor, 0.6);
+    }
+    container.add(circle);
+    
+    if (tier === 'epic') {
+      const innerGlow = this.add.circle(0, 0, radius * 0.6, 0xFFFFFF, 0.3);
+      container.add(innerGlow);
+    }
+    
     container.setData('objectId', obj.id);
     container.setData('value', obj.value);
     container.setData('type', obj.type);
+    container.setData('tier', tier);
+    container.setData('radius', radius);
+    
+    const pulseScale = tier === 'epic' ? 1.15 : tier === 'large' ? 1.12 : 1.08;
+    const pulseDuration = tier === 'epic' ? 400 : tier === 'large' ? 500 : 600;
     
     this.tweens.add({
       targets: container,
-      scaleX: 1.1,
-      scaleY: 1.1,
-      duration: 500,
+      scaleX: pulseScale,
+      scaleY: pulseScale,
+      duration: pulseDuration,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
     
     this.consumableObjects.set(obj.id, container);
+  }
+  
+  private getConsumableTier(value: number): 'small' | 'medium' | 'large' | 'epic' {
+    if (value >= 35) return 'epic';
+    if (value >= 20) return 'large';
+    if (value >= 10) return 'medium';
+    return 'small';
   }
 
   private massToRadius(mass: number): number {
@@ -270,6 +386,8 @@ class MainScene extends Phaser.Scene {
 
   update() {
     if (!this.playerCircle || !this.playerData || this.playerData.isEliminated) return;
+
+    this.updateCameraZoom();
 
     const speed = Math.max(2, 8 - (this.playerData.mass / 100));
     const dx = this.targetX - this.playerData.x;
@@ -303,8 +421,11 @@ class MainScene extends Phaser.Scene {
       const dy = container.y - this.playerData.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
-      const objType = container.getData('type') as string;
-      const objRadius = objType === 'dust' ? 8 : objType === 'trash' ? 20 : 30;
+      const objRadius = (container.getData('radius') as number) || 10;
+      const tier = container.getData('tier') as keyof typeof CONSUMABLE_TIERS;
+      
+      const minMassRequired = CONSUMABLE_TIERS[tier]?.minMass || 0;
+      if (this.playerData.mass < minMassRequired) return;
       
       if (distance < playerRadius - objRadius / 2) {
         const value = container.getData('value') as number;
@@ -387,8 +508,8 @@ class MainScene extends Phaser.Scene {
     
     if (this.playerCircle) {
       const radius = this.massToRadius(player.mass);
-      const circle = this.playerCircle.getData('circle') as Phaser.GameObjects.Circle;
-      const glow = this.playerCircle.getData('glow') as Phaser.GameObjects.Circle;
+      const circle = this.playerCircle.getData('circle') as Phaser.GameObjects.Arc;
+      const glow = this.playerCircle.getData('glow') as Phaser.GameObjects.Arc;
       const massText = this.playerCircle.getData('massText') as Phaser.GameObjects.Text;
       const nameText = this.playerCircle.getData('nameText') as Phaser.GameObjects.Text;
       
@@ -437,7 +558,7 @@ class MainScene extends Phaser.Scene {
       });
       
       const radius = this.massToRadius(player.mass);
-      const circle = container.getData('circle') as Phaser.GameObjects.Circle;
+      const circle = container.getData('circle') as Phaser.GameObjects.Arc;
       const massText = container.getData('massText') as Phaser.GameObjects.Text;
       
       circle.setRadius(radius);
@@ -476,9 +597,35 @@ export function GameCanvas({
   const gameRef = useRef<Phaser.Game | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<MainScene | null>(null);
+  const initializedRef = useRef(false);
+  
+  const callbacksRef = useRef({
+    onPlayerMove,
+    onConsumeObject,
+    onEliminatePlayer,
+  });
+  
+  const dataRef = useRef({
+    player,
+    players,
+    consumables,
+  });
+
+  callbacksRef.current = {
+    onPlayerMove,
+    onConsumeObject,
+    onEliminatePlayer,
+  };
+  
+  dataRef.current = {
+    player,
+    players,
+    consumables,
+  };
 
   useEffect(() => {
-    if (!containerRef.current || gameRef.current) return;
+    if (!containerRef.current || gameRef.current || initializedRef.current) return;
+    initializedRef.current = true;
 
     const config: Phaser.Types.Core.GameConfig = {
       type: Phaser.AUTO,
@@ -492,25 +639,41 @@ export function GameCanvas({
           debug: false,
         },
       },
-      scene: MainScene,
+      scene: [MainScene],
     };
 
     gameRef.current = new Phaser.Game(config);
 
-    gameRef.current.events.once('ready', () => {
+    const waitForScene = () => {
       const scene = gameRef.current?.scene.getScene('MainScene') as MainScene;
-      if (scene) {
+      if (scene && scene.scene.isActive()) {
         scene.scene.restart({
-          player,
-          players,
-          consumables,
-          onPlayerMove,
-          onConsumeObject,
-          onEliminatePlayer,
+          player: dataRef.current.player,
+          players: dataRef.current.players,
+          consumables: dataRef.current.consumables,
+          onPlayerMove: (x: number, y: number) => callbacksRef.current.onPlayerMove(x, y),
+          onConsumeObject: (id: string, val: number) => callbacksRef.current.onConsumeObject(id, val),
+          onEliminatePlayer: (id: string) => callbacksRef.current.onEliminatePlayer(id),
+        });
+        setTimeout(() => {
+          sceneRef.current = gameRef.current?.scene.getScene('MainScene') as MainScene;
+        }, 100);
+      } else if (scene) {
+        scene.scene.start('MainScene', {
+          player: dataRef.current.player,
+          players: dataRef.current.players,
+          consumables: dataRef.current.consumables,
+          onPlayerMove: (x: number, y: number) => callbacksRef.current.onPlayerMove(x, y),
+          onConsumeObject: (id: string, val: number) => callbacksRef.current.onConsumeObject(id, val),
+          onEliminatePlayer: (id: string) => callbacksRef.current.onEliminatePlayer(id),
         });
         sceneRef.current = scene;
+      } else {
+        setTimeout(waitForScene, 50);
       }
-    });
+    };
+
+    setTimeout(waitForScene, 100);
 
     const handleResize = () => {
       if (gameRef.current) {
@@ -526,23 +689,24 @@ export function GameCanvas({
         gameRef.current.destroy(true);
         gameRef.current = null;
       }
+      initializedRef.current = false;
     };
   }, []);
 
   useEffect(() => {
-    if (sceneRef.current) {
+    if (sceneRef.current && player) {
       sceneRef.current.updatePlayerData(player);
     }
   }, [player]);
 
   useEffect(() => {
-    if (sceneRef.current) {
+    if (sceneRef.current && players) {
       sceneRef.current.updatePlayers(players);
     }
   }, [players]);
 
   useEffect(() => {
-    if (sceneRef.current) {
+    if (sceneRef.current && consumables) {
       sceneRef.current.updateConsumables(consumables);
     }
   }, [consumables]);

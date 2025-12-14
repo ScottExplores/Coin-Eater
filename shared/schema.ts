@@ -120,3 +120,59 @@ export const stakingFormSchema = z.object({
 });
 
 export type StakingFormData = z.infer<typeof stakingFormSchema>;
+
+// Game Mode
+export type GameMode = 'solo' | 'multiplayer';
+
+// Extended Consumable Types with tiers
+export type ConsumableTier = 'small' | 'medium' | 'large' | 'epic';
+
+export interface ConsumableConfig {
+  type: string;
+  tier: ConsumableTier;
+  value: number;
+  minMassToConsume: number;
+  radius: number;
+  color: number;
+  strokeColor?: number;
+  label?: string;
+}
+
+// Store/Upgrade Types
+export interface StoreItem {
+  id: string;
+  name: string;
+  description: string;
+  category: 'upgrade' | 'skin' | 'powerup';
+  price: number;
+  currency: 'coins' | 'gems';
+  icon: string;
+  effect?: {
+    type: 'speed' | 'mass_gain' | 'energy' | 'starting_mass';
+    value: number;
+  };
+  skinData?: {
+    color: string;
+    gradient?: string[];
+    glow?: boolean;
+    pattern?: string;
+  };
+  unlocked: boolean;
+  owned: boolean;
+  equipped?: boolean;
+}
+
+export interface PlayerInventory {
+  walletAddress: string;
+  coins: number;
+  gems: number;
+  ownedItems: string[];
+  equippedSkin: string | null;
+  equippedUpgrades: string[];
+  stats: {
+    gamesPlayed: number;
+    totalMassGained: number;
+    highScore: number;
+    objectsConsumed: number;
+  };
+}
