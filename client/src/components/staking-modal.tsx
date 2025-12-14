@@ -1,11 +1,10 @@
-import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Wallet, Coins, Zap, ChevronDown, Check } from "lucide-react";
+import { Wallet, Coins, Zap, Check, TestTube } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -29,9 +28,12 @@ interface StakingModalProps {
   walletAddress: string;
   onStake: (data: StakingFormData) => void;
   isLoading?: boolean;
+  demoMode?: boolean;
+  onEnableDemoMode?: () => void;
+  onExitDemoMode?: () => void;
 }
 
-export function StakingModal({ tokens, walletAddress, onStake, isLoading }: StakingModalProps) {
+export function StakingModal({ tokens, walletAddress, onStake, isLoading, demoMode, onEnableDemoMode, onExitDemoMode }: StakingModalProps) {
   const form = useForm<StakingFormData>({
     resolver: zodResolver(stakingFormSchema),
     defaultValues: {
@@ -76,8 +78,26 @@ export function StakingModal({ tokens, walletAddress, onStake, isLoading }: Stak
             <span className="text-sm font-medium text-chart-2" data-testid="text-wallet-address-staking">
               {truncateAddress(walletAddress)}
             </span>
-            <Check className="w-4 h-4 text-chart-2 ml-auto" />
+            {demoMode && (
+              <Badge variant="secondary" className="ml-auto">
+                <TestTube className="w-3 h-3 mr-1" />
+                Demo
+              </Badge>
+            )}
+            {!demoMode && <Check className="w-4 h-4 text-chart-2 ml-auto" />}
           </div>
+
+          {demoMode && onExitDemoMode && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onExitDemoMode}
+              className="w-full"
+              data-testid="button-exit-demo"
+            >
+              Connect Real Wallet
+            </Button>
+          )}
 
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onStake)} className="space-y-6">

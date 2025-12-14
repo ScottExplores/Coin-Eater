@@ -1,20 +1,23 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useAccount } from "wagmi";
 import { GameCanvas } from "@/components/game-canvas";
 import { GameHUD } from "@/components/game-hud";
 import { Leaderboard } from "@/components/leaderboard";
 import { StakingModal } from "@/components/staking-modal";
 import { WinnerModal } from "@/components/winner-modal";
+import { WalletConnect } from "@/components/wallet-connect";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { connectWallet, truncateAddress, calculateMass, type WalletState } from "@/lib/web3";
+import { truncateAddress, calculateMass } from "@/lib/web3";
 import { 
   type Token, 
   type GameRound,
   type Stake,
   type PlayerState, 
   type ConsumableObject,
-  type StakingFormData 
+  type StakingFormData,
+  type GameState 
 } from "@shared/schema";
 
 const PLAYER_COLORS = [
@@ -63,7 +66,10 @@ function generateBots(count: number, playerColor: string): PlayerState[] {
 
 export default function GamePage() {
   const { toast } = useToast();
-  const [wallet, setWallet] = useState<WalletState | null>(null);
+  const { address, isConnected } = useAccount();
+  
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoAddress, setDemoAddress] = useState<string | null>(null);
   const [gameState, setGameState] = useState<GameState['status']>('staking');
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [players, setPlayers] = useState<PlayerState[]>([]);
@@ -77,6 +83,28 @@ export default function GamePage() {
 
   const currentRoundRef = useRef<GameRound | null>(null);
   const playerStakeRef = useRef<Stake | null>(null);
+
+  const walletAddress = demoMode ? demoAddress : address;
+  const walletConnected = demoMode ? !!demoAddress : isConnected;
+
+  const enableDemoMode = useCallback(() => {
+    const mockAddr = '0x' + Array(40).fill(0).map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+    setDemoAddress(mockAddr);
+    setDemoMode(true);
+    toast({
+      title: "Demo Mode Enabled",
+      description: "Playing with simulated tokens on testnet",
+    });
+  }, [toast]);
+
+  const exitDemoMode = useCallback(() => {
+    setDemoAddress(null);
+    setDemoMode(false);
+    toast({
+      title: "Demo Mode Exited",
+      description: "Please connect your wallet to continue",
+    });
+  }, [toast]);
 
   const { data: tokens = [] } = useQuery<Token[]>({
     queryKey: ['/api/tokens'],
@@ -112,28 +140,6 @@ export default function GamePage() {
       currentRoundRef.current = currentRound;
     }
   }, [currentRound]);
-
-  useEffect(() => {
-    const initWallet = async () => {
-      try {
-        const walletState = await connectWallet();
-        setWallet(walletState);
-      } catch {
-        toast({
-          title: "Wallet Connection",
-          description: "Using demo mode with mock wallet",
-          variant: "default",
-        });
-        setWallet({
-          isConnected: true,
-          address: '0x' + Array(40).fill(0).map(() => Math.floor(Math.random() * 16).toString(16)).join(''),
-          chainId: 84532,
-          balance: '1.5',
-        });
-      }
-    };
-    initWallet();
-  }, [toast]);
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -193,14 +199,14 @@ export default function GamePage() {
   }, [gameState, player?.id]);
 
   const handleStake = useCallback(async (data: StakingFormData) => {
-    if (!wallet?.address || !currentRoundRef.current) return;
+    if (!walletAddress || !currentRoundRef.current) return;
     
     setIsStaking(true);
     
     try {
       const stakeResult = await createStakeMutation.mutateAsync({
         roundId: currentRoundRef.current.id,
-        walletAddress: wallet.address,
+        walletAddress: walletAddress,
         tokenId: data.tokenId,
         amount: data.amount,
       });
@@ -212,7 +218,7 @@ export default function GamePage() {
       
       const newPlayer: PlayerState = {
         id: stakeResult.id,
-        walletAddress: wallet.address,
+        walletAddress: walletAddress,
         x: 1000,
         y: 1000,
         mass: initialMass,
@@ -220,7 +226,7 @@ export default function GamePage() {
         consumedObjects: 0,
         isEliminated: false,
         color: playerColor,
-        name: truncateAddress(wallet.address),
+        name: truncateAddress(walletAddress),
       };
       
       const bots = generateBots(5, playerColor);
@@ -249,7 +255,7 @@ export default function GamePage() {
     } finally {
       setIsStaking(false);
     }
-  }, [wallet, toast, createStakeMutation]);
+  }, [walletAddress, toast, createStakeMutation]);
 
   const handlePlayerMove = useCallback((x: number, y: number) => {
     setPlayer(prev => prev ? { ...prev, x, y } : null);
@@ -357,29 +363,25 @@ export default function GamePage() {
     handlePlayAgain();
   }, [gameState, handlePlayAgain]);
 
-  if (!wallet?.isConnected) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-center space-y-4">
-          <div className="w-16 h-16 border-4 border-primary/30 border-t-primary rounded-full animate-spin mx-auto" />
-          <p className="text-muted-foreground">Connecting to wallet...</p>
-        </div>
-      </div>
-    );
+  if (!walletConnected) {
+    return <WalletConnect onConnected={() => {}} onEnableDemoMode={enableDemoMode} />;
   }
 
   return (
     <div className="min-h-screen bg-background overflow-hidden">
-      {gameState === 'staking' && (
+      {gameState === 'staking' && walletAddress && (
         <StakingModal
           tokens={tokens}
-          walletAddress={wallet.address!}
+          walletAddress={walletAddress}
           onStake={handleStake}
           isLoading={isStaking}
+          demoMode={demoMode}
+          onEnableDemoMode={enableDemoMode}
+          onExitDemoMode={exitDemoMode}
         />
       )}
 
-      {gameState === 'playing' && player && (
+      {gameState === 'playing' && player && walletAddress && (
         <>
           <GameCanvas
             player={player}
@@ -397,7 +399,7 @@ export default function GamePage() {
             totalPot={totalPot}
             timeRemaining={timeRemaining}
             roundNumber={roundNumber}
-            walletAddress={wallet.address!}
+            walletAddress={walletAddress}
             onExit={handleExit}
           />
           
