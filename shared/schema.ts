@@ -88,6 +88,7 @@ export interface PlayerState {
   isEliminated: boolean;
   color: string;
   name: string;
+  avatarUrl?: string;
 }
 
 export interface ConsumableObject {

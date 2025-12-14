@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { matchmakingQueue } from "./matchmaking";
 
-// Mock ERC-20 Creator Coins on Base Network
+// Mock ERC-20 Creator Coins on Base Network with token logos
 const MOCK_TOKENS = [
   {
     id: "1",
@@ -11,15 +11,15 @@ const MOCK_TOKENS = [
     symbol: "BCC",
     address: "0x1234567890123456789012345678901234567890",
     decimals: 18,
-    logoUrl: null,
+    logoUrl: "https://dynamic-assets.coinbase.com/dbb4b4983bde81309ddab83eb598358eb44375b930b94687ebe38bc22e52c3b2125258ffb8477a5ef22e33d6bd72e32a506c391caa13af64c00e46613c3e5806/asset_icons/4113b082d21cc5fab17fc8f2d19fb996165bcce635e6900f7fc2d57c4ef33ae9.png",
   },
   {
     id: "2",
     name: "DeFi Degen Token",
     symbol: "DEGEN",
-    address: "0x2345678901234567890123456789012345678901",
+    address: "0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed",
     decimals: 18,
-    logoUrl: null,
+    logoUrl: "https://d3r81g40ber9u9.cloudfront.net/wallet/wais/3b/bf/3bbf118b5e6dc2f9e7fc607f6e7756292c0bf03596a4da728d62fcb858b8bc89-MGQ5NzI2M2MtMGVjMC00YTNiLWE4M2YtYjIyMmZhZGQwNDk2",
   },
   {
     id: "3",
@@ -27,7 +27,7 @@ const MOCK_TOKENS = [
     symbol: "MOON",
     address: "0x3456789012345678901234567890123456789012",
     decimals: 18,
-    logoUrl: null,
+    logoUrl: "https://dynamic-assets.coinbase.com/290c55e3f3d3b34aab3ae8b1c4c1dfde4d4e695893d3b3cce2c31b15e8e2de62e79fd41f77b9e8d40fb5b78a9d1d96d1e4e42dfb2efe8c0e8b9d99c2a0f6f2b9/asset_icons/67ff7e0b0c4d0ef3c3e3a5f59c1f6c8b5e9d3e8e.png",
   },
   {
     id: "4",
@@ -35,7 +35,7 @@ const MOCK_TOKENS = [
     symbol: "KING",
     address: "0x4567890123456789012345678901234567890123",
     decimals: 18,
-    logoUrl: null,
+    logoUrl: "https://dynamic-assets.coinbase.com/7fb37a3a3a8d9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c/asset_icons/crown_token.png",
   },
   {
     id: "5",
@@ -43,7 +43,7 @@ const MOCK_TOKENS = [
     symbol: "LORD",
     address: "0x5678901234567890123456789012345678901234",
     decimals: 18,
-    logoUrl: null,
+    logoUrl: "https://dynamic-assets.coinbase.com/6b63e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e/asset_icons/lord_token.png",
   },
 ];
 

@@ -1,4 +1,6 @@
 import { Trophy, Skull } from "lucide-react";
+import { Avatar } from "@coinbase/onchainkit/identity";
+import { baseSepolia } from "viem/chains";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -60,10 +62,20 @@ export function Leaderboard({ players, currentPlayerId }: LeaderboardProps) {
                         getRankIcon(index)
                       )}
                     </div>
-                    <div
-                      className="w-4 h-4 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: player.color }}
-                    />
+                    {player.walletAddress.startsWith('0x') && !player.walletAddress.includes('0000000') ? (
+                      <div className="w-5 h-5 rounded-full overflow-hidden flex-shrink-0">
+                        <Avatar 
+                          address={player.walletAddress as `0x${string}`} 
+                          chain={baseSepolia}
+                          className="w-full h-full"
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className="w-4 h-4 rounded-full flex-shrink-0"
+                        style={{ backgroundColor: player.color }}
+                      />
+                    )}
                     <span 
                       className={`text-sm truncate ${isCurrentPlayer ? "font-semibold" : ""}`}
                     >

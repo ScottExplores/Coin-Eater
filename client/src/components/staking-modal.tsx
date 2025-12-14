@@ -1,6 +1,8 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Wallet, Coins, Zap, Check, TestTube } from "lucide-react";
+import { Avatar, Name } from "@coinbase/onchainkit/identity";
+import { baseSepolia } from "viem/chains";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -74,10 +76,29 @@ export function StakingModal({ tokens, walletAddress, onStake, isLoading, demoMo
             data-testid="status-wallet-connected"
           >
             <div className="w-2 h-2 rounded-full bg-chart-2 animate-pulse" />
-            <Wallet className="w-4 h-4 text-chart-2" />
-            <span className="text-sm font-medium text-chart-2" data-testid="text-wallet-address-staking">
-              {truncateAddress(walletAddress)}
-            </span>
+            {!demoMode && walletAddress.startsWith('0x') ? (
+              <>
+                <div className="w-8 h-8 rounded-full overflow-hidden flex-shrink-0">
+                  <Avatar 
+                    address={walletAddress as `0x${string}`} 
+                    chain={baseSepolia}
+                    className="w-full h-full"
+                  />
+                </div>
+                <Name 
+                  address={walletAddress as `0x${string}`} 
+                  chain={baseSepolia}
+                  className="text-sm font-medium text-chart-2"
+                />
+              </>
+            ) : (
+              <>
+                <Wallet className="w-4 h-4 text-chart-2" />
+                <span className="text-sm font-medium text-chart-2" data-testid="text-wallet-address-staking">
+                  {truncateAddress(walletAddress)}
+                </span>
+              </>
+            )}
             {demoMode && (
               <Badge variant="secondary" className="ml-auto">
                 <TestTube className="w-3 h-3 mr-1" />
@@ -120,9 +141,17 @@ export function StakingModal({ tokens, walletAddress, onStake, isLoading, demoMo
                         {tokens.map((token) => (
                           <SelectItem key={token.id} value={token.id}>
                             <div className="flex items-center gap-3">
-                              <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-chart-3 flex items-center justify-center text-xs font-bold text-primary-foreground">
-                                {token.symbol.charAt(0)}
-                              </div>
+                              {token.logoUrl ? (
+                                <img 
+                                  src={token.logoUrl} 
+                                  alt={token.symbol}
+                                  className="w-6 h-6 rounded-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-chart-3 flex items-center justify-center text-xs font-bold text-primary-foreground">
+                                  {token.symbol.charAt(0)}
+                                </div>
+                              )}
                               <span className="font-medium">{token.name}</span>
                               <span className="text-muted-foreground text-sm">{token.symbol}</span>
                             </div>
