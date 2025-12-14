@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useAccount } from "wagmi";
+import { useAccount, useDisconnect } from "wagmi";
 import { GameCanvas } from "@/components/game-canvas";
 import { GameHUD } from "@/components/game-hud";
 import { Leaderboard } from "@/components/leaderboard";
@@ -203,6 +203,7 @@ function generateBots(count: number, playerColor: string): PlayerState[] {
 export default function GamePage() {
   const { toast } = useToast();
   const { address, isConnected } = useAccount();
+  const { disconnect } = useDisconnect();
   
   const [demoMode, setDemoMode] = useState(false);
   const [demoAddress, setDemoAddress] = useState<string | null>(null);
@@ -656,6 +657,8 @@ export default function GamePage() {
           onDisconnect={() => {
             if (demoMode) {
               exitDemoMode();
+            } else {
+              disconnect();
             }
           }}
           level={inventory.level}
