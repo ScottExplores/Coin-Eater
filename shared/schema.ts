@@ -1,18 +1,92 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, decimal, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
+// Mock ERC-20 Creator Coins
+export const tokens = pgTable("tokens", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  name: text("name").notNull(),
+  symbol: text("symbol").notNull(),
+  address: text("address").notNull(),
+  decimals: integer("decimals").notNull().default(18),
+  logoUrl: text("logo_url"),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const insertTokenSchema = createInsertSchema(tokens).omit({ id: true });
+export type InsertToken = z.infer<typeof insertTokenSchema>;
+export type Token = typeof tokens.$inferSelect;
+
+// Game Rounds
+export const gameRounds = pgTable("game_rounds", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("waiting"), // waiting, active, completed
+  totalPot: decimal("total_pot", { precision: 36, scale: 18 }).notNull().default("0"),
+  winnerId: varchar("winner_id"),
+  startedAt: timestamp("started_at"),
+  endedAt: timestamp("ended_at"),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export const insertGameRoundSchema = createInsertSchema(gameRounds).omit({ id: true });
+export type InsertGameRound = z.infer<typeof insertGameRoundSchema>;
+export type GameRound = typeof gameRounds.$inferSelect;
+
+// Player Stakes
+export const stakes = pgTable("stakes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  roundId: varchar("round_id").notNull(),
+  walletAddress: text("wallet_address").notNull(),
+  tokenId: varchar("token_id").notNull(),
+  amount: decimal("amount", { precision: 36, scale: 18 }).notNull(),
+  initialMass: integer("initial_mass").notNull(),
+  isEliminated: boolean("is_eliminated").notNull().default(false),
+  eliminatedBy: varchar("eliminated_by"),
+});
+
+export const insertStakeSchema = createInsertSchema(stakes).omit({ id: true });
+export type InsertStake = z.infer<typeof insertStakeSchema>;
+export type Stake = typeof stakes.$inferSelect;
+
+// Frontend Types for Game State
+export interface PlayerState {
+  id: string;
+  walletAddress: string;
+  x: number;
+  y: number;
+  mass: number;
+  energy: number;
+  consumedObjects: number;
+  isEliminated: boolean;
+  color: string;
+  name: string;
+}
+
+export interface ConsumableObject {
+  id: string;
+  type: 'dust' | 'trash' | 'tree';
+  x: number;
+  y: number;
+  value: number;
+  consumed: boolean;
+}
+
+export interface GameState {
+  roundId: string;
+  status: 'waiting' | 'staking' | 'playing' | 'ended';
+  players: PlayerState[];
+  consumables: ConsumableObject[];
+  totalPot: string;
+  timeRemaining: number;
+  winner?: PlayerState;
+}
+
+// Staking Form Schema
+export const stakingFormSchema = z.object({
+  tokenId: z.string().min(1, "Please select a token"),
+  amount: z.string().min(1, "Please enter an amount").refine(
+    (val) => !isNaN(parseFloat(val)) && parseFloat(val) > 0,
+    "Amount must be greater than 0"
+  ),
+});
+
+export type StakingFormData = z.infer<typeof stakingFormSchema>;
