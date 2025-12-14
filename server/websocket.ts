@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
 import type { PlayerState, ConsumableObject, GameState } from "@shared/schema";
 import { storage } from "./storage";
+import { matchmakingQueue } from "./matchmaking";
 
 interface ConnectedPlayer {
   ws: WebSocket;
@@ -29,7 +30,9 @@ type ClientMessage =
   | { type: 'move'; x: number; y: number; mass: number }
   | { type: 'consume'; objectId: string }
   | { type: 'eliminate'; targetId: string }
-  | { type: 'leave' };
+  | { type: 'leave' }
+  | { type: 'queue_join'; walletAddress: string; tokenId: string; amount: string }
+  | { type: 'queue_leave'; walletAddress: string };
 
 type ServerMessage =
   | { type: 'joined'; playerId: string; gameState: GameState }
@@ -482,10 +485,40 @@ async function handleMessage(ws: WebSocket, message: ClientMessage, connectedPla
       
       return null;
     }
+    
+    case 'queue_join': {
+      if (!message.walletAddress || typeof message.walletAddress !== 'string') {
+        send(ws, { type: 'error', message: 'Invalid wallet address' });
+        return connectedPlayer;
+      }
+      if (!message.tokenId || typeof message.tokenId !== 'string') {
+        send(ws, { type: 'error', message: 'Invalid token ID' });
+        return connectedPlayer;
+      }
+      if (!message.amount || typeof message.amount !== 'string') {
+        send(ws, { type: 'error', message: 'Invalid amount' });
+        return connectedPlayer;
+      }
+      
+      await matchmakingQueue.joinQueue(ws, message.walletAddress, message.tokenId, message.amount);
+      return connectedPlayer;
+    }
+    
+    case 'queue_leave': {
+      if (!message.walletAddress || typeof message.walletAddress !== 'string') {
+        send(ws, { type: 'error', message: 'Invalid wallet address' });
+        return connectedPlayer;
+      }
+      
+      matchmakingQueue.leaveQueue(message.walletAddress);
+      return connectedPlayer;
+    }
   }
   
   return connectedPlayer;
 }
+
+const wsToWallet = new Map<WebSocket, string>();
 
 export function setupWebSocket(server: Server) {
   const wss = new WebSocketServer({ server, path: '/ws' });
@@ -496,6 +529,11 @@ export function setupWebSocket(server: Server) {
     ws.on('message', async (data) => {
       try {
         const message = JSON.parse(data.toString()) as ClientMessage;
+        
+        if (message.type === 'queue_join' && message.walletAddress) {
+          wsToWallet.set(ws, message.walletAddress);
+        }
+        
         connectedPlayer = await handleMessage(ws, message, connectedPlayer);
       } catch (error) {
         send(ws, { type: 'error', message: 'Invalid message format' });
@@ -503,6 +541,12 @@ export function setupWebSocket(server: Server) {
     });
     
     ws.on('close', async () => {
+      const queuedWallet = wsToWallet.get(ws);
+      if (queuedWallet) {
+        matchmakingQueue.handleDisconnect(queuedWallet);
+        wsToWallet.delete(ws);
+      }
+      
       if (connectedPlayer) {
         await handleMessage(ws, { type: 'leave' }, connectedPlayer);
       }
@@ -510,6 +554,13 @@ export function setupWebSocket(server: Server) {
     
     ws.on('error', async (error) => {
       console.error('WebSocket error:', error);
+      
+      const queuedWallet = wsToWallet.get(ws);
+      if (queuedWallet) {
+        matchmakingQueue.handleDisconnect(queuedWallet);
+        wsToWallet.delete(ws);
+      }
+      
       if (connectedPlayer) {
         await handleMessage(ws, { type: 'leave' }, connectedPlayer);
       }

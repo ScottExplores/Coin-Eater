@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { matchmakingQueue } from "./matchmaking";
 
 // Mock ERC-20 Creator Coins on Base Network
 const MOCK_TOKENS = [
@@ -207,6 +208,16 @@ export async function registerRoutes(
       res.json(updated);
     } catch (error) {
       res.status(500).json({ message: "Failed to record game played" });
+    }
+  });
+
+  // Get matchmaking queue status
+  app.get("/api/matchmaking/status", (_req, res) => {
+    try {
+      const status = matchmakingQueue.getQueueStatus();
+      res.json(status);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get matchmaking status" });
     }
   });
 
