@@ -221,5 +221,102 @@ export async function registerRoutes(
     }
   });
 
+  // Get wallet profile
+  app.get("/api/wallet-profile/:walletAddress", async (req, res) => {
+    try {
+      const profile = await storage.getOrCreateWalletProfile(req.params.walletAddress);
+      res.json(profile);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get wallet profile" });
+    }
+  });
+
+  // Update wallet profile
+  app.patch("/api/wallet-profile/:walletAddress", async (req, res) => {
+    try {
+      const profile = await storage.updateWalletProfile(req.params.walletAddress, req.body);
+      res.json(profile);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update wallet profile" });
+    }
+  });
+
+  // Add coins to wallet (for purchases)
+  app.post("/api/wallet-profile/:walletAddress/add-coins", async (req, res) => {
+    try {
+      const { coins, gems, txHash, packageId } = req.body;
+      const walletAddress = req.params.walletAddress;
+      
+      const profile = await storage.addCoins(walletAddress, coins || 0, gems || 0);
+      
+      if (coins > 0) {
+        await storage.recordTransaction({
+          walletAddress,
+          type: 'purchase',
+          amount: coins,
+          currency: 'coins',
+          description: packageId ? `Coin package: ${packageId}` : 'Coin purchase',
+          txHash: txHash || null
+        });
+      }
+      
+      res.json(profile);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to add coins" });
+    }
+  });
+
+  // Spend coins/gems from wallet (for item purchases)
+  app.post("/api/wallet-profile/:walletAddress/spend", async (req, res) => {
+    try {
+      const { coins, gems } = req.body;
+      const walletAddress = req.params.walletAddress;
+      
+      const profile = await storage.spendCoins(walletAddress, coins || 0, gems || 0);
+      
+      if (coins > 0) {
+        await storage.recordTransaction({
+          walletAddress,
+          type: 'spent',
+          amount: coins,
+          currency: 'coins',
+          description: 'Store purchase',
+          txHash: null
+        });
+      }
+      
+      if (gems > 0) {
+        await storage.recordTransaction({
+          walletAddress,
+          type: 'spent',
+          amount: gems,
+          currency: 'gems',
+          description: 'Store purchase',
+          txHash: null
+        });
+      }
+      
+      res.json(profile);
+    } catch (error: any) {
+      res.status(400).json({ message: error.message || "Failed to spend coins" });
+    }
+  });
+
+  // Redeem promo code
+  app.post("/api/promo-codes/redeem", async (req, res) => {
+    try {
+      const { walletAddress, code } = req.body;
+      
+      if (!walletAddress || !code) {
+        return res.status(400).json({ success: false, message: "Missing wallet address or code" });
+      }
+      
+      const result = await storage.redeemPromoCode(walletAddress, code);
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ success: false, message: "Failed to redeem promo code" });
+    }
+  });
+
   return httpServer;
 }

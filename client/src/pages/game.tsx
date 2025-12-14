@@ -258,6 +258,45 @@ export default function GamePage() {
     enabled: gameState === 'staking',
   });
 
+  const { data: walletProfile, refetch: refetchWalletProfile } = useQuery<{
+    coins: number;
+    gems: number;
+    level: number;
+    xp: number;
+    ownedItems: string[];
+    equippedSkin: string | null;
+    equippedUpgrades: string[];
+    gamesPlayed: number;
+    totalMassGained: number;
+    highScore: number;
+    objectsConsumed: number;
+  }>({
+    queryKey: ['/api/wallet-profile', walletAddress],
+    enabled: !!walletAddress,
+  });
+
+  useEffect(() => {
+    if (walletProfile) {
+      setInventory(prev => ({
+        ...prev,
+        walletAddress: walletAddress || '',
+        coins: walletProfile.coins ?? prev.coins,
+        gems: walletProfile.gems ?? prev.gems,
+        level: walletProfile.level ?? prev.level,
+        xp: walletProfile.xp ?? prev.xp,
+        ownedItems: walletProfile.ownedItems || prev.ownedItems,
+        equippedSkin: walletProfile.equippedSkin ?? prev.equippedSkin,
+        equippedUpgrades: walletProfile.equippedUpgrades || prev.equippedUpgrades,
+        stats: {
+          gamesPlayed: walletProfile.gamesPlayed ?? prev.stats.gamesPlayed,
+          totalMassGained: walletProfile.totalMassGained ?? prev.stats.totalMassGained,
+          highScore: walletProfile.highScore ?? prev.stats.highScore,
+          objectsConsumed: walletProfile.objectsConsumed ?? prev.stats.objectsConsumed,
+        },
+      }));
+    }
+  }, [walletProfile, walletAddress]);
+
   const createStakeMutation = useMutation({
     mutationFn: async (data: { roundId: string; walletAddress: string; tokenId: string; amount: string }) => {
       const response = await apiRequest('POST', '/api/stakes', data);
@@ -586,9 +625,9 @@ export default function GamePage() {
     handlePlayAgain();
   }, [gameState, gameMode, handlePlayAgain]);
 
-  const handlePurchase = useCallback((itemId: string) => {
+  const handlePurchase = useCallback(async (itemId: string) => {
     const item = storeItems.find(i => i.id === itemId);
-    if (!item) return;
+    if (!item || !walletAddress) return;
     
     const canAfford = item.currency === 'coins' 
       ? inventory.coins >= item.price 
@@ -603,44 +642,115 @@ export default function GamePage() {
       return;
     }
     
-    setInventory(prev => ({
-      ...prev,
-      coins: item.currency === 'coins' ? prev.coins - item.price : prev.coins,
-      gems: item.currency === 'gems' ? prev.gems - item.price : prev.gems,
-      ownedItems: [...prev.ownedItems, itemId],
-    }));
-    
-    setStoreItems(prev => prev.map(i => 
-      i.id === itemId ? { ...i, owned: true } : i
-    ));
-    
-    toast({
-      title: "Purchase Complete!",
-      description: `You bought ${item.name}`,
-    });
-  }, [storeItems, inventory, toast]);
+    try {
+      const coinsToSpend = item.currency === 'coins' ? item.price : 0;
+      const gemsToSpend = item.currency === 'gems' ? item.price : 0;
+      
+      await apiRequest('POST', `/api/wallet-profile/${walletAddress}/spend`, {
+        coins: coinsToSpend,
+        gems: gemsToSpend,
+      });
+      
+      const newOwnedItems = [...inventory.ownedItems, itemId];
+      await apiRequest('PATCH', `/api/wallet-profile/${walletAddress}`, {
+        ownedItems: newOwnedItems,
+      });
+      
+      setInventory(prev => ({
+        ...prev,
+        coins: prev.coins - coinsToSpend,
+        gems: prev.gems - gemsToSpend,
+        ownedItems: newOwnedItems,
+      }));
+      
+      setStoreItems(prev => prev.map(i => 
+        i.id === itemId ? { ...i, owned: true } : i
+      ));
+      
+      toast({
+        title: "Purchase Complete!",
+        description: `You bought ${item.name}`,
+      });
+      
+      refetchWalletProfile();
+    } catch (error) {
+      toast({
+        title: "Purchase Failed",
+        description: "Could not complete the purchase",
+        variant: "destructive",
+      });
+    }
+  }, [storeItems, inventory, toast, walletAddress, refetchWalletProfile]);
 
-  const handleEquip = useCallback((itemId: string) => {
+  const handleEquip = useCallback(async (itemId: string) => {
     const item = storeItems.find(i => i.id === itemId);
-    if (!item) return;
+    if (!item || !walletAddress) return;
+    
+    let updates: { equippedSkin?: string; equippedUpgrades?: string[] } = {};
     
     if (item.category === 'skin') {
+      updates = { equippedSkin: itemId };
       setInventory(prev => ({
         ...prev,
         equippedSkin: itemId,
       }));
     } else if (item.category === 'upgrade') {
+      const newUpgrades = [...inventory.equippedUpgrades.filter(id => id !== itemId), itemId];
+      updates = { equippedUpgrades: newUpgrades };
       setInventory(prev => ({
         ...prev,
-        equippedUpgrades: [...prev.equippedUpgrades.filter(id => id !== itemId), itemId],
+        equippedUpgrades: newUpgrades,
       }));
+    }
+    
+    try {
+      await apiRequest('PATCH', `/api/wallet-profile/${walletAddress}`, updates);
+      refetchWalletProfile();
+    } catch (error) {
+      console.error('Failed to save equipped item:', error);
     }
     
     toast({
       title: "Item Equipped",
       description: `${item.name} is now active`,
     });
-  }, [storeItems, toast]);
+  }, [storeItems, toast, walletAddress, inventory.equippedUpgrades, refetchWalletProfile]);
+
+  const handleRedeemPromo = useCallback(async (code: string): Promise<{ success: boolean; message: string }> => {
+    if (!walletAddress) {
+      const msg = "Wallet not connected";
+      toast({ title: "Error", description: msg, variant: "destructive" });
+      return { success: false, message: msg };
+    }
+    
+    try {
+      const response = await apiRequest('POST', '/api/promo-codes/redeem', {
+        walletAddress,
+        code,
+      });
+      const result = await response.json();
+      
+      if (result.success) {
+        refetchWalletProfile();
+        toast({
+          title: "Promo Code Redeemed!",
+          description: result.message,
+        });
+      } else {
+        toast({
+          title: "Promo Code Failed",
+          description: result.message || "Invalid promo code",
+          variant: "destructive",
+        });
+      }
+      
+      return result;
+    } catch (error) {
+      const msg = "Failed to redeem promo code. Please try again.";
+      toast({ title: "Error", description: msg, variant: "destructive" });
+      return { success: false, message: msg };
+    }
+  }, [walletAddress, toast, refetchWalletProfile]);
 
   if (!walletConnected) {
     return <WalletConnect onConnected={() => {}} onEnableDemoMode={enableDemoMode} />;
@@ -661,6 +771,7 @@ export default function GamePage() {
               disconnect();
             }
           }}
+          onRedeemPromo={handleRedeemPromo}
           level={inventory.level}
           xp={inventory.xp}
         />
