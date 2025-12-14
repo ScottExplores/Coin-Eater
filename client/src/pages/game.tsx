@@ -7,7 +7,7 @@ import { Leaderboard } from "@/components/leaderboard";
 import { StakingModal } from "@/components/staking-modal";
 import { WinnerModal } from "@/components/winner-modal";
 import { WalletConnect } from "@/components/wallet-connect";
-import { ModeSelection } from "@/components/mode-selection";
+import { HomeHub } from "@/components/home-hub";
 import { StoreModal } from "@/components/store-modal";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -113,11 +113,13 @@ const DEFAULT_STORE_ITEMS: StoreItem[] = [
 
 const DEFAULT_INVENTORY: PlayerInventory = {
   walletAddress: '',
-  coins: 1000,
-  gems: 10,
+  coins: 500,
+  gems: 5,
   ownedItems: [],
   equippedSkin: null,
   equippedUpgrades: [],
+  level: 1,
+  xp: 0,
   stats: {
     gamesPlayed: 0,
     totalMassGained: 0,
@@ -646,11 +648,18 @@ export default function GamePage() {
   return (
     <div className="min-h-screen bg-background overflow-hidden">
       {gameState === 'mode_select' && walletAddress && (
-        <ModeSelection
+        <HomeHub
           walletAddress={walletAddress}
-          playerCoins={inventory.coins}
+          inventory={inventory}
           onSelectMode={handleSelectMode}
           onOpenStore={() => setShowStore(true)}
+          onDisconnect={() => {
+            if (demoMode) {
+              exitDemoMode();
+            }
+          }}
+          level={inventory.level}
+          xp={inventory.xp}
         />
       )}
 
